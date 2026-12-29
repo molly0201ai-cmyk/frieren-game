@@ -211,9 +211,9 @@ function newGame(){
      aimPower:0,powerTier:0,speedMul:1,hintT:9,
      flags:{},dialogue:null,dialogueQueue:[],pauseT:0,hitWho:null,
      fern:{x:0,y:0,vx:0,vy:0,hp:5,shield:'up',shieldPop:0,moveT:0,face:4,pose:'idle',poseT:0,
-       shieldFlashT:0,shieldFlashDir:'up',hpFlash:0,shieldHintT:0,shieldHintDir:'up'},
+       shieldFlashT:0,shieldFlashDir:'up',shieldHitAng:-Math.PI/2,hpFlash:0,shieldHintT:0,shieldHintDir:'up'},
      frieren:{x:0,y:0,vx:0,vy:0,hp:5,shield:'down',pending:null,tx:0,ty:0,driftT:0,face:0,pose:'idle',poseT:0,shieldPop:0,
-       shieldFlashT:0,shieldFlashDir:'down',hpFlash:0},
+       shieldFlashT:0,shieldFlashDir:'down',shieldHitAng:Math.PI/2,hpFlash:0},
      obstacles:[]};
   layoutRound(true);
   say('frieren','來吧，費倫。讓我看看你最近的練習成果。');
@@ -326,6 +326,24 @@ function ballSpeed(){return arena.h*.60*(G.speedMul||1)*(1+Math.min(.95,G.rally*
 function burst(x,y,n,color,spd){for(var i=0;i<n;i++){var a=Math.random()*Math.PI*2,v=(.3+Math.random())*(spd||160)*S;
   G.particles.push({x:x,y:y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:0,life:.45+Math.random()*.4,color:color,r:1.5+Math.random()*2.5});}}
 function flash(x,y,size){G.flashes.push({x:x,y:y,t:0,size:size});}
+/* 光球撞上防禦球面：金屬碎屑朝反彈方向扇形迸發（白/金/淡藍小碎片，
+   旋轉翻面、受重力下墜、約 0.4~0.6 秒淡出），不是圓點粒子 */
+var SHARD_COLORS=[['#fff6da','#ffd97a','#9a6414'],['#ffffff','#a8dcff','#2e6ea8'],
+  ['#ffffff','#e6eef6','#6d7f8f'],['#fff2c8','#ffbe4a','#8a5410']];
+function metalShards(x,y,dirAng){
+  for(var i=0;i<30;i++){
+    var fast=i>=22; /* 最後幾片是細長的高速火花碎片 */
+    var ang=dirAng+(Math.random()+Math.random()-1)*(fast?.5:.95);
+    var spd=(fast?300+Math.random()*220:80+Math.pow(Math.random(),1.5)*320)*S;
+    var len=(fast?8+Math.random()*6:4.5+Math.random()*6.5)*S;
+    G.particles.push({kind:'shard',x:x,y:y,
+      vx:Math.cos(ang)*spd,vy:Math.sin(ang)*spd,
+      t:0,life:fast?.28+Math.random()*.14:.42+Math.random()*.24,
+      len:len,wid:len*(fast?.12:.26+Math.random()*.16),
+      rot:Math.random()*Math.PI,vr:(Math.random()-.5)*24,
+      phase:Math.random()*6.28,grav:(520+Math.random()*280)*S,
+      colors:SHARD_COLORS[Math.random()*SHARD_COLORS.length|0]});}
+}
 
 /* ---------- gameplay ---------- */
 function fire(power){
@@ -354,8 +372,14 @@ function onBlock(who,ball){
   G.rally++;
   var ch=who==='fern'?G.fern:G.frieren;
   ch.pose='defense';ch.poseT=.4;ch.shieldPop=1;
-  ch.shieldFlashT=1;ch.shieldFlashDir=ch.shield; /* 盾只在擋下瞬間閃現約 1 秒 */
-  flash(ball.x,ball.y,86*S);burst(ball.x,ball.y,12,'#cfeaff',150);SFX.block();
+  /* 防禦球體平時看不見；擋下瞬間只有擊中點周邊的球面浮現約 1 秒。
+     記下擊中方向（球面法線），碎屑朝反彈方向迸發 */
+  var idx=ball.x-ch.x,idy=ball.y-ch.y,id=Math.hypot(idx,idy)||1;
+  ch.shieldFlashT=1;ch.shieldFlashDir=ch.shield;
+  ch.shieldHitAng=Math.atan2(idy,idx);
+  var bob=Math.sin(G.time*2+(who==='fern'?0:1.6))*3.5*S;
+  metalShards(ch.x+idx/id*58*S,ch.y+bob+idy/id*58*S,Math.atan2(ball.vy,ball.vx));
+  SFX.block();
   if(who==='frieren'&&ball.bounces===0&&G.rally===1&&!G.flags.direct){
     G.flags.direct=true;say('frieren','直來直去的攻擊，是打不中我的。');}
   if(G.rally===3)say('frieren','嗯，魔力開始凝聚了。');
@@ -520,7 +544,10 @@ function update(dt){
   if(!G.dialogue&&G.dialogueQueue.length){G.dialogue=G.dialogueQueue.shift();G.dialogue.t=0;}
   if(G.dialogue){G.dialogue.t+=dt;if(G.dialogue.t>G.dialogue.dur)G.dialogue=null;}
   /* particles & flashes */
-  G.particles=G.particles.filter(function(p){p.t+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.92;p.vy*=.92;return p.t<p.life;});
+  G.particles=G.particles.filter(function(p){p.t+=dt;
+    if(p.kind==='shard'){p.vy+=p.grav*dt;var dr=Math.exp(-1.7*dt);p.vx*=dr;p.vy*=dr;p.rot+=p.vr*dt;}
+    else{p.vx*=.92;p.vy*=.92;}
+    p.x+=p.vx*dt;p.y+=p.vy*dt;return p.t<p.life;});
   G.flashes=G.flashes.filter(function(f){f.t+=dt;return f.t<.38;});
   if(G.shake>0)G.shake=Math.max(0,G.shake-dt*22);
   [G.fern,G.frieren].forEach(function(ch){
@@ -553,20 +580,106 @@ function update(dt){
 }
 
 /* ---------- drawing ---------- */
-/* 防禦魔法平時不顯示；只在擋下判定當下，於被擊中的那一面周邊閃現約 1 秒 */
-function drawShieldFlash(ch,who){
+/* 防禦魔法：一顆淡藍透明、由六邊形面板組成的球體包圍角色，平時完全看不見。
+   擋下光球的瞬間，只有擊中點周邊的球面浮現約 1 秒後淡出。
+   面板先排在切平面上，再以球面正射投影壓回畫面（offset = K·sin(ρ/K)），
+   越靠近邊緣透視壓縮越明顯；邊緣沿六邊形邊凹凸收尾，不做平滑圓形輪廓。 */
+var HEX_A=7.2,HEX_CELLS=[]; /* 面板外接圓半徑（S 單位） */
+(function(){
+  for(var q=-4;q<=4;q++)for(var r=-4;r<=4;r++){
+    var u=1.5*HEX_A*q,v=Math.sqrt(3)*HEX_A*(r+q/2),rho=Math.hypot(u,v);
+    if(rho>40)continue;
+    var verts=[];
+    for(var k=0;k<6;k++){ /* 每邊細分 3 段，投影後邊線帶球面弧度 */
+      var a1=k*Math.PI/3,a2=(k+1)*Math.PI/3;
+      var x1=u+HEX_A*Math.cos(a1),y1=v+HEX_A*Math.sin(a1);
+      var x2=u+HEX_A*Math.cos(a2),y2=v+HEX_A*Math.sin(a2);
+      for(var s2=0;s2<3;s2++)verts.push([x1+(x2-x1)*s2/3,y1+(y2-y1)*s2/3]);}
+    HEX_CELLS.push({u:u,v:v,rho:rho,verts:verts,phase:Math.random()*6.28});}
+  HEX_CELLS.sort(function(a,b){return b.rho-a.rho;}); /* 由外而內畫，中心最亮壓在上面 */
+})();
+function drawShieldSphere(ch,who){
   var t=ch.shieldFlashT;
   if(t<=0)return;
-  var age=1-t; /* 0 → 1 */
-  var alpha=Math.min(1,age/.08)*Math.min(1,t/.35)*.95;
-  var scale=(0.82+0.18*Math.min(1,age/.14))*S;
+  var age=1-t; /* 0 → 1 秒 */
+  var globalA=Math.min(1,age/.04)*(t<.5?Math.pow(t/.5,1.25):1);
+  if(globalA<=0)return;
   var bob=Math.sin(G.time*2+(who==='fern'?0:1.6))*3.5*S;
-  var cx=ch.x,cy=ch.y+bob,dir=ch.shieldFlashDir;
-  ctx.save();ctx.globalAlpha=alpha;
-  if(dir==='up')drawImg(ctx,IMG['shield-dome'],cx,cy-36*S,78*scale);
-  else if(dir==='down')drawImg(ctx,IMG['shield-dome'],cx,cy+36*S,78*scale,false,true);
-  else if(dir==='right')drawImg(ctx,IMG['shield-side'],cx+32*S,cy,84*scale);
-  else drawImg(ctx,IMG['shield-side'],cx-32*S,cy,84*scale,true);
+  var ang=ch.shieldHitAng,nx=Math.cos(ang),ny=Math.sin(ang),tx=-ny,ty=nx;
+  var ix=ch.x+nx*58*S,iy=ch.y+bob+ny*58*S; /* 擊中點 = 球面上的亮心 */
+  var K=44; /* 球面投影曲率：越小邊緣壓縮越強 */
+  var reveal=54*(1-Math.pow(1-Math.min(1,age/.3),3)); /* 面板由擊中點向外浮現 */
+  var rippleR=age<.6?43*(1-Math.pow(1-age/.6,2)):99;
+  function proj(u,v){var rho=Math.hypot(u,v);
+    var m=rho<.001?1:K*Math.sin(rho/K)/rho;
+    return[ix+(tx*u+nx*v)*m*S,iy+(ty*u+ny*v)*m*S];}
+  /* 先算出每片面板的投影多邊形與亮度 */
+  var polys=[],union=new Path2D();
+  HEX_CELLS.forEach(function(c){
+    var appear=Math.max(0,Math.min(1,(reveal-c.rho+9)/9));
+    if(appear<=0)return;
+    var wave=Math.exp(-Math.pow((c.rho-rippleR)/9,2)); /* 漣漪掃過的面板短暫增亮 */
+    var bright=(1-c.rho/62)*(.82+.18*Math.sin(G.time*7+c.phase))+wave*.55;
+    var pts=c.verts.map(function(p){return proj(p[0],p[1]);});
+    polys.push({pts:pts,center:proj(c.u,c.v),a:appear*globalA,bright:bright,rho:c.rho});
+    pts.forEach(function(p,i){if(i===0)union.moveTo(p[0],p[1]);else union.lineTo(p[0],p[1]);});
+    union.closePath();});
+  ctx.save();
+  /* 面板本體：淡藍透明玻璃，擊中點最亮、向外遞減 */
+  polys.forEach(function(p){
+    ctx.beginPath();
+    p.pts.forEach(function(pt,i){if(i===0)ctx.moveTo(pt[0],pt[1]);else ctx.lineTo(pt[0],pt[1]);});
+    ctx.closePath();
+    ctx.fillStyle='rgba('+(120+90*p.bright|0)+','+(195+45*p.bright|0)+',255,'+(.27*p.bright*p.a)+')';
+    ctx.fill();
+    ctx.strokeStyle='rgba(28,88,140,'+(.34*p.a)+')';ctx.lineWidth=2.1*S;ctx.stroke();
+    ctx.strokeStyle='rgba(225,248,255,'+((.35+.6*p.bright)*p.a)+')';ctx.lineWidth=1.05*S;ctx.stroke();
+    /* 面板內圈細線，做出水晶切面感 */
+    ctx.beginPath();
+    p.pts.forEach(function(pt,i){
+      var x=p.center[0]+(pt[0]-p.center[0])*.68,y=p.center[1]+(pt[1]-p.center[1])*.68;
+      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+    ctx.closePath();
+    ctx.strokeStyle='rgba(255,255,255,'+(.16*p.bright*p.a)+')';ctx.lineWidth=.8*S;ctx.stroke();});
+  /* 玻璃質感：以下光影都裁切在面板聯集內，邊緣維持六邊形凹凸 */
+  ctx.save();ctx.clip(union);ctx.globalCompositeOperation='lighter';
+  var glow=ctx.createRadialGradient(ix,iy,2,ix,iy,48*S);
+  glow.addColorStop(0,'rgba(255,255,255,'+(.5*globalA)+')');
+  glow.addColorStop(.35,'rgba(170,225,255,'+(.22*globalA)+')');
+  glow.addColorStop(1,'rgba(140,210,255,0)');
+  ctx.fillStyle=glow;ctx.fillRect(ix-50*S,iy-50*S,100*S,100*S);
+  /* 斜向反光帶 */
+  var sheen=ctx.createLinearGradient(ix-(tx+nx)*46*S,iy-(ty+ny)*46*S,ix+(tx+nx)*46*S,iy+(ty+ny)*46*S);
+  sheen.addColorStop(0,'rgba(255,255,255,0)');
+  sheen.addColorStop(.38,'rgba(255,255,255,'+(.17*globalA)+')');
+  sheen.addColorStop(.55,'rgba(255,255,255,0)');
+  ctx.fillStyle=sheen;ctx.fillRect(ix-50*S,iy-50*S,100*S,100*S);
+  /* 從擊中點擴散的微光漣漪（主波 + 尾波） */
+  [[0,3,.9],[.13,1.8,.5]].forEach(function(rp){
+    var ra=age-rp[0];if(ra<0||ra>=.6)return;
+    var rr=43*(1-Math.pow(1-ra/.6,2))*S;
+    ctx.beginPath();ctx.arc(ix,iy,rr,0,7);
+    ctx.strokeStyle='rgba(235,250,255,'+((1-ra/.6)*rp[2]*globalA)+')';
+    ctx.lineWidth=rp[1]*S*(1-ra/.6)+.5;ctx.stroke();});
+  ctx.restore();
+  /* 擊中點白色星芒閃光 */
+  if(age<.3){
+    var sa=(1-age/.3)*globalA,sl=(30+26*Math.min(1,age/.07))*S,sw=4.6*S;
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    var core=ctx.createRadialGradient(ix,iy,1,ix,iy,20*S);
+    core.addColorStop(0,'rgba(255,255,255,'+(.95*sa)+')');
+    core.addColorStop(1,'rgba(160,220,255,0)');
+    ctx.fillStyle=core;ctx.beginPath();ctx.arc(ix,iy,20*S,0,7);ctx.fill();
+    ctx.beginPath(); /* 四芒星：長芒沿球面法線與切線 */
+    [[nx,ny,sl],[tx,ty,sl*.72],[-nx,-ny,sl],[-tx,-ty,sl*.72]].forEach(function(d,i){
+      var px=-d[1],py=d[0];
+      if(i===0)ctx.moveTo(ix+d[0]*d[2],iy+d[1]*d[2]);
+      else ctx.lineTo(ix+d[0]*d[2],iy+d[1]*d[2]);
+      ctx.lineTo(ix+d[0]*sw+px*sw,iy+d[1]*sw+py*sw);});
+    ctx.closePath();
+    ctx.fillStyle='rgba(255,255,255,'+(.92*sa)+')';ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ix,iy,4.2*S,0,7);ctx.fill();
+    ctx.restore();}
   ctx.restore();
 }
 function charSprite(who){
@@ -614,7 +727,7 @@ function drawChar(who){
   var h=(who==='fern'?106:102)*S;
   drawImg(ctx,charSprite(who),ch.x,ch.y+bob,h);
   if(who==='fern')drawShieldHint(ch);
-  drawShieldFlash(ch,who);
+  drawShieldSphere(ch,who);
 }
 function drawObstacle(o){
   var bob=Math.sin(G.time*1.8+o.x)*2.5*S;
@@ -747,6 +860,26 @@ function drawHint(){
   ctx.fillStyle='#dcebf5';ctx.fillText(text,W/2,y);
   ctx.restore();ctx.textAlign='left';
 }
+/* 金屬碎屑：不規則小碎片，漸層做出金屬光澤，翻面時寬度收放如反光閃爍 */
+function drawShard(p){
+  var a=Math.pow(1-p.t/p.life,.7);
+  /* 運動殘影 */
+  ctx.save();ctx.globalAlpha=a*.35;ctx.strokeStyle=p.colors[1];
+  ctx.lineWidth=Math.max(.6,p.wid*.5);ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(p.x-p.vx*.028,p.y-p.vy*.028);ctx.lineTo(p.x,p.y);ctx.stroke();
+  ctx.translate(p.x,p.y);ctx.rotate(p.rot);
+  var flip=.25+.75*Math.abs(Math.cos(p.rot*1.7+p.phase));
+  var L=p.len/2,Wd=p.wid/2*flip;
+  var g=ctx.createLinearGradient(-L,0,L,0);
+  g.addColorStop(0,p.colors[2]);g.addColorStop(.38,p.colors[1]);
+  g.addColorStop(.55,'#ffffff');g.addColorStop(.72,p.colors[1]);g.addColorStop(1,p.colors[2]);
+  ctx.globalAlpha=a;ctx.fillStyle=g;
+  ctx.beginPath();
+  ctx.moveTo(L,0);ctx.lineTo(L*.15,Wd);ctx.lineTo(-L,Wd*.35);
+  ctx.lineTo(-L*.3,-Wd);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=.5;ctx.stroke();
+  ctx.restore();
+}
 function draw(){
   ctx.clearRect(0,0,W,H);
   if(bgCanvas)ctx.drawImage(bgCanvas,0,0,W,H);
@@ -799,8 +932,9 @@ function draw(){
     var k=fl.t/.38,size=fl.size*(0.7+k*.7);
     ctx.save();ctx.globalAlpha=1-k;ctx.translate(fl.x,fl.y);ctx.rotate(k*1.2);
     drawImg(ctx,fl.burst?IMG.burst:IMG['magic-circle'],0,0,size);ctx.restore();});
-  /* particles */
+  /* particles（金屬碎屑是翻轉的小碎片，其餘維持光點） */
   G.particles.forEach(function(p){
+    if(p.kind==='shard'){drawShard(p);return;}
     ctx.globalAlpha=1-p.t/p.life;ctx.fillStyle=p.color;
     ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();});
   ctx.globalAlpha=1;
