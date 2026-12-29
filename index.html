@@ -137,26 +137,36 @@ var IMG_NAMES=['fern-idle','fern-move','fern-aim','fern-defense','fern-hit','fer
  'shield-dome','shield-side','burst','flowers','mimic','magic-circle','magic-circle2',
  'opening','tutorial-attack','tutorial-defense'];
 for(var i=0;i<8;i++){IMG_NAMES.push('fern-dir'+i);IMG_NAMES.push('frieren-dir'+i);}
-/* 精靈圖放在 assets/ 外部圖檔載入（內嵌 base64 會讓單檔膨脹到 2.9MB，手機 webview 載入卡住）；GitHub Pages 匯出時再由匯出步驟內嵌 */
+/* 圖檔放在 assets/ 外部載入，格式用 PNG（精靈圖）/JPEG（開場與教學圖）：
+   WebP 在手機 webview 上三種載入方式（外部檔、base64 內嵌、fetch+Blob）都顯示不出來，
+   Chrome 稽核卻正常，故全面改用手機必定支援的格式。內嵌 base64 會讓單檔膨脹到 2.9MB 卡住載入，不採用。 */
 function imgSrc(n){return 'assets-b64/'+n+'.txt';}
 function loadImg(n,cb){fetch(imgSrc(n)).then(function(r){return r.text();}).then(function(t){
   var bin=atob(t.trim()),arr=new Uint8Array(bin.length);
   for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
-  cb(URL.createObjectURL(new Blob([arr],{type:'image/webp'})));}).catch(function(){cb('');});}
+  var type=(n==='opening'||n.indexOf('tutorial-')===0)?'image/jpeg':'image/png';
+  cb(URL.createObjectURL(new Blob([arr],{type:type})));}).catch(function(){cb('');});}
 loadImg('opening',function(u){document.getElementById('openingImg').src=u;});
 loadImg('frieren-shy',function(u){document.getElementById('endImg').src=u;});
+/* HTML 裡的三張圖載入失敗時自動重試一次（加查詢參數繞開失敗快取） */
+['openingImg','tutImg','endImg'].forEach(function(id){
+  var el=document.getElementById(id);
+  el.addEventListener('error',function(){
+    if(el.src.indexOf('?r=')<0)el.src=el.src+'?r=1';});});
 var IMG={},loaded=0,loadDone=false;
 function finishLoad(){if(loadDone)return;loadDone=true;
   var b=document.getElementById('startBtn');b.disabled=false;b.textContent='開始遊戲';
   if(typeof renderBG==='function'&&arena)renderBG();}
-IMG_NAMES.forEach(function(n){var im=new Image();var counted=false;
+IMG_NAMES.forEach(function(n){var im=new Image();var counted=false,retried=false;
   function count(){if(counted)return;counted=true;loaded++;
     if(!loadDone){var b=document.getElementById('startBtn');
       b.textContent='載入中… '+loaded+'/'+IMG_NAMES.length;}
     if(loaded>=IMG_NAMES.length)finishLoad();}
-  im.onload=count;im.onerror=count;
-  IMG[n]=im;
-  loadImg(n,function(u){if(u)im.src=u;else count();});});
+  function retry(){if(retried){count();return;}retried=true;
+    setTimeout(function(){loadImg(n,function(u){if(u)im.src=u;else count();});},600);}
+  im.onload=function(){if(im.naturalWidth>0)count();else retry();};
+  im.onerror=retry;
+  IMG[n]=im;loadImg(n,function(u){if(u)im.src=u;else count();});});
 /* 保底：就算有圖載入異常卡住，3 秒後也開放開始（未載完的圖會陸續出現） */
 setTimeout(finishLoad,3000);
 
