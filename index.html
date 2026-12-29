@@ -410,13 +410,14 @@ function onBlock(who,ball){
   G.rally++;
   var ch=who==='fern'?G.fern:G.frieren;
   ch.pose='defense';ch.poseT=.4;ch.shieldPop=1;
-  /* 防禦球體平時看不見；擋下瞬間只有擊中點周邊的球面浮現約 1 秒。
-     記下擊中方向（球面法線），碎屑朝反彈方向迸發 */
+  /* 防禦球體平時看不見；擋下瞬間整顆六邊形球浮現約 1 秒，接觸面以
+     光束實際擊中點為中心展開（任意方向），其餘球面只有虛線。
+     記下實際擊中角度，碎屑朝反彈方向迸發 */
   var idx=ball.x-ch.x,idy=ball.y-ch.y,id=Math.hypot(idx,idy)||1;
   ch.shieldFlashT=1;ch.shieldFlashDir=ch.shield;
   ch.shieldHitAng=Math.atan2(idy,idx);
   var bob=Math.sin(G.time*2+(who==='fern'?0:1.6))*3.5*S;
-  metalShards(ch.x+idx/id*58*S,ch.y+bob+idy/id*58*S,Math.atan2(ball.vy,ball.vx));
+  metalShards(ch.x+idx/id*62*S,ch.y+bob+idy/id*62*S,Math.atan2(ball.vy,ball.vx));
   SFX.block();
   if(who==='frieren'&&ball.bounces===0&&G.rally===1&&!G.flags.direct){
     G.flags.direct=true;say('frieren','直來直去的攻擊，是打不中我的。');}
@@ -625,102 +626,188 @@ function update(dt){
 }
 
 /* ---------- drawing ---------- */
-/* 防禦魔法：一顆淡藍透明、由六邊形面板組成的球體包圍角色，平時完全看不見。
-   擋下光球的瞬間，只有擊中點周邊的球面浮現約 1 秒後淡出。
-   面板先排在切平面上，再以球面正射投影壓回畫面（offset = K·sin(ρ/K)），
-   越靠近邊緣透視壓縮越明顯；邊緣沿六邊形邊凹凸收尾，不做平滑圓形輪廓。 */
-var HEX_A=7.2,HEX_CELLS=[]; /* 面板外接圓半徑（S 單位） */
+/* 防禦魔法：一顆由六邊形面板緊連拼成的完整球體包圍角色，平時完全看不見。
+   擋下光球的瞬間整顆球浮現約 1 秒淡出：以光束實際撞擊球面的位置為中心，
+   接觸面（上蓋，兩側補滿至球緣、下方不多出一排）顯色淡藍半透明玻璃，
+   越靠近撞擊點越亮；球體其餘部分只有淡淡的六邊形虛線輪廓。
+   面板是真正的球面鑲嵌（二十面體細分對偶的 Goldberg 多面體，92 片，
+   多為六邊形、12 片五邊形），正射投影到畫面：靠近球緣的面板自然透視
+   壓縮變扁變暗，切面邊界的面板自然切齊。撞擊方向任意（不限四方向）：
+   球體即時旋轉，讓一片面板正對撞擊點展開；判定邏輯不變。 */
+function vDot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function vCross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+function vNorm(v){var l=Math.hypot(v[0],v[1],v[2])||1;return [v[0]/l,v[1]/l,v[2]/l];}
+var SPHERE_PANELS=[],SPHERE_BF=null;
 (function(){
-  for(var q=-4;q<=4;q++)for(var r=-4;r<=4;r++){
-    var u=1.5*HEX_A*q,v=Math.sqrt(3)*HEX_A*(r+q/2),rho=Math.hypot(u,v);
-    if(rho>40)continue;
-    var verts=[];
-    for(var k=0;k<6;k++){ /* 每邊細分 3 段，投影後邊線帶球面弧度 */
-      var a1=k*Math.PI/3,a2=(k+1)*Math.PI/3;
-      var x1=u+HEX_A*Math.cos(a1),y1=v+HEX_A*Math.sin(a1);
-      var x2=u+HEX_A*Math.cos(a2),y2=v+HEX_A*Math.sin(a2);
-      for(var s2=0;s2<3;s2++)verts.push([x1+(x2-x1)*s2/3,y1+(y2-y1)*s2/3]);}
-    HEX_CELLS.push({u:u,v:v,rho:rho,verts:verts,phase:Math.random()*6.28});}
-  HEX_CELLS.sort(function(a,b){return b.rho-a.rho;}); /* 由外而內畫，中心最亮壓在上面 */
+  var t=(1+Math.sqrt(5))/2;
+  var verts=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],
+    [0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(vNorm);
+  var faces=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],
+    [11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
+    [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+  var n=3,vmap={},V=[],tris=[];
+  function getv(p){p=vNorm(p);
+    var k=p[0].toFixed(6)+','+p[1].toFixed(6)+','+p[2].toFixed(6);
+    if(!(k in vmap)){vmap[k]=V.length;V.push(p);}return vmap[k];}
+  faces.forEach(function(f){
+    var A=verts[f[0]],B=verts[f[1]],C=verts[f[2]],grid={},i,j;
+    for(i=0;i<=n;i++)for(j=0;j<=n-i;j++){
+      var wa=(n-i-j)/n,wb=i/n,wc=j/n;
+      grid[i+','+j]=getv([A[0]*wa+B[0]*wb+C[0]*wc,
+                           A[1]*wa+B[1]*wb+C[1]*wc,
+                           A[2]*wa+B[2]*wb+C[2]*wc]);}
+    for(i=0;i<n;i++)for(j=0;j<n-i;j++){
+      tris.push([grid[i+','+j],grid[(i+1)+','+j],grid[i+','+(j+1)]]);
+      if(j<n-i-1)tris.push([grid[(i+1)+','+j],grid[(i+1)+','+(j+1)],grid[i+','+(j+1)]]);}
+  });
+  /* 對偶面板：每個細分頂點周圍相鄰三角形重心連成的多邊形，面板彼此緊連無縫 */
+  V.forEach(function(v,vi){
+    var cents=[];
+    tris.forEach(function(tri){
+      if(tri.indexOf(vi)>=0){
+        var s=[0,0,0];
+        tri.forEach(function(k){s[0]+=V[k][0];s[1]+=V[k][1];s[2]+=V[k][2];});
+        cents.push(vNorm(s));}});
+    var ref=Math.abs(v[2])<.9?[0,0,1]:[1,0,0];
+    var e1=vNorm(vCross(ref,v)),e2=vCross(v,e1);
+    cents.sort(function(p,q){
+      return Math.atan2(vDot(p,e2),vDot(p,e1))-Math.atan2(vDot(q,e2),vDot(q,e1));});
+    SPHERE_PANELS.push({c:v,verts:cents,phase:vi*2.39996});
+  });
+  /* 選一片面板當撞擊中心（極點），並固定球體滾轉角，讓上蓋前緣左右對稱 */
+  var poleDir=vNorm([.2,1,.3]),pole=null,best=-2;
+  SPHERE_PANELS.forEach(function(p){var d=vDot(p.c,poleDir);
+    if(d>best){best=d;pole=p.c;}});
+  var ref2=[0,1,0],rd=vDot(ref2,pole);
+  var b1=vNorm([ref2[0]-pole[0]*rd,ref2[1]-pole[1]*rd,ref2[2]-pole[2]*rd]);
+  var b2=vCross(pole,b1),roll=.5236,cr=Math.cos(roll),sr=Math.sin(roll);
+  SPHERE_BF=[[b1[0]*cr+b2[0]*sr,b1[1]*cr+b2[1]*sr,b1[2]*cr+b2[2]*sr],
+             [-b1[0]*sr+b2[0]*cr,-b1[1]*sr+b2[1]*cr,-b1[2]*sr+b2[2]*cr],
+             pole];
 })();
-function drawShieldSphere(ch,who){
+var SHIELD_BETA_SIN=.839,SHIELD_BETA_COS=.545; /* 撞擊點朝觀者傾 57°：投影落在球緣內側、與反彈點重合 */
+var SHIELD_GAMMA=1.047; /* 顯色接觸面半徑 60°（兩側補滿、下方不多一排） */
+function prepareShield(ch,who){
   var t=ch.shieldFlashT;
-  if(t<=0)return;
+  if(t<=0)return null;
   var age=1-t; /* 0 → 1 秒 */
   var globalA=Math.min(1,age/.04)*(t<.5?Math.pow(t/.5,1.25):1);
-  if(globalA<=0)return;
+  if(globalA<=0)return null;
   var bob=Math.sin(G.time*2+(who==='fern'?0:1.6))*3.5*S;
-  var ang=ch.shieldHitAng,nx=Math.cos(ang),ny=Math.sin(ang),tx=-ny,ty=nx;
-  var ix=ch.x+nx*58*S,iy=ch.y+bob+ny*58*S; /* 擊中點 = 球面上的亮心 */
-  var K=44; /* 球面投影曲率：越小邊緣壓縮越強 */
-  var reveal=54*(1-Math.pow(1-Math.min(1,age/.3),3)); /* 面板由擊中點向外浮現 */
-  var rippleR=age<.6?43*(1-Math.pow(1-age/.6,2)):99;
-  function proj(u,v){var rho=Math.hypot(u,v);
-    var m=rho<.001?1:K*Math.sin(rho/K)/rho;
-    return[ix+(tx*u+nx*v)*m*S,iy+(ty*u+ny*v)*m*S];}
-  /* 先算出每片面板的投影多邊形與亮度 */
-  var polys=[],union=new Path2D();
-  HEX_CELLS.forEach(function(c){
-    var appear=Math.max(0,Math.min(1,(reveal-c.rho+9)/9));
-    if(appear<=0)return;
-    var wave=Math.exp(-Math.pow((c.rho-rippleR)/9,2)); /* 漣漪掃過的面板短暫增亮 */
-    var bright=(1-c.rho/62)*(.82+.18*Math.sin(G.time*7+c.phase))+wave*.55;
-    var pts=c.verts.map(function(p){return proj(p[0],p[1]);});
-    polys.push({pts:pts,center:proj(c.u,c.v),a:appear*globalA,bright:bright,rho:c.rho});
-    pts.forEach(function(p,i){if(i===0)union.moveTo(p[0],p[1]);else union.lineTo(p[0],p[1]);});
+  var ang=ch.shieldHitAng,nx=Math.cos(ang),ny=Math.sin(ang);
+  /* 撞擊點在球面上的方向：螢幕方向任意角度，再朝觀者傾斜 */
+  var A=[nx*SHIELD_BETA_SIN,ny*SHIELD_BETA_SIN,SHIELD_BETA_COS];
+  var up=[nx,ny,0],ud=vDot(up,A);
+  var e1=vNorm([up[0]-A[0]*ud,up[1]-A[1]*ud,up[2]-A[2]*ud]);
+  var e2=vCross(A,e1),bt=[e1,e2,A];
+  function rot(p){
+    var x=vDot(p,SPHERE_BF[0]),y=vDot(p,SPHERE_BF[1]),z=vDot(p,SPHERE_BF[2]);
+    return [bt[0][0]*x+bt[1][0]*y+bt[2][0]*z,
+            bt[0][1]*x+bt[1][1]*y+bt[2][1]*z,
+            bt[0][2]*x+bt[1][2]*y+bt[2][2]*z];}
+  var R=74*S*(.97+.03*Math.min(1,age/.18));
+  var cx=ch.x,cy=ch.y+bob;
+  var reveal=SHIELD_GAMMA*(1-Math.pow(1-Math.min(1,age/.28),3)); /* 接觸面由撞擊點向外展開 */
+  var items=SPHERE_PANELS.map(function(p){
+    var c=rot(p.c);
+    var dist=Math.acos(Math.max(-1,Math.min(1,vDot(c,A))));
+    var colored=dist<SHIELD_GAMMA&&c[2]>-.12;
+    var appear=colored?Math.max(0,Math.min(1,(reveal+.17-dist)/.17)):1;
+    var pts=p.verts.map(function(v){var q=rot(v);return [cx+q[0]*R,cy+q[1]*R];});
+    return {pts:pts,z:c[2],dist:dist,colored:colored,appear:appear,
+      bright:Math.max(0,1-dist/SHIELD_GAMMA),phase:p.phase};});
+  items.sort(function(a,b){return a.z-b.z;}); /* 由後而前畫 */
+  return {items:items,globalA:globalA,age:age,cx:cx,cy:cy,R:R,
+    ix:cx+nx*SHIELD_BETA_SIN*R,iy:cy+ny*SHIELD_BETA_SIN*R,
+    nx:nx,ny:ny,tx:-ny,ty:nx,
+    dashA:globalA*Math.min(1,age/.12)};
+}
+function shieldPath(pts){
+  ctx.beginPath();
+  pts.forEach(function(p,i){if(i===0)ctx.moveTo(p[0],p[1]);else ctx.lineTo(p[0],p[1]);});
+  ctx.closePath();
+}
+/* 球體未顯色部分：淡淡六邊形虛線，畫在角色身後（整顆球的輪廓都看得見） */
+function drawShieldBack(sh){
+  if(!sh||sh.dashA<=0)return;
+  ctx.save();
+  ctx.beginPath();ctx.arc(sh.cx,sh.cy,sh.R,0,7);
+  ctx.setLineDash([5*S,4*S]);
+  ctx.strokeStyle='rgba(160,215,250,'+(.3*sh.dashA)+')';
+  ctx.lineWidth=1.1*S;ctx.stroke();
+  ctx.setLineDash([4.2*S,3.4*S]);
+  ctx.lineWidth=1.05*S;
+  sh.items.forEach(function(p){
+    if(p.colored&&p.appear>=.5)return;
+    shieldPath(p.pts);
+    ctx.strokeStyle='rgba(160,215,250,'+((p.z<0?.26:.42)*sh.dashA)+')';
+    ctx.stroke();});
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+/* 顯色接觸面：淡藍半透明玻璃面板，畫在角色身前，越靠近撞擊點越亮 */
+function drawShieldFront(sh){
+  if(!sh)return;
+  var age=sh.age,globalA=sh.globalA,ix=sh.ix,iy=sh.iy;
+  var ripple=age<.55?SHIELD_GAMMA*(1-Math.pow(1-age/.55,2)):99;
+  var union=new Path2D(),colored=[];
+  sh.items.forEach(function(p){
+    if(!p.colored||p.appear<=0)return;
+    colored.push(p);
+    p.pts.forEach(function(pt,i){
+      if(i===0)union.moveTo(pt[0],pt[1]);else union.lineTo(pt[0],pt[1]);});
     union.closePath();});
   ctx.save();
-  /* 面板本體：淡藍透明玻璃，擊中點最亮、向外遞減 */
-  polys.forEach(function(p){
-    ctx.beginPath();
-    p.pts.forEach(function(pt,i){if(i===0)ctx.moveTo(pt[0],pt[1]);else ctx.lineTo(pt[0],pt[1]);});
-    ctx.closePath();
-    ctx.fillStyle='rgba('+(120+90*p.bright|0)+','+(195+45*p.bright|0)+',255,'+(.27*p.bright*p.a)+')';
+  /* 接觸面外圍光暈 */
+  ctx.save();ctx.globalCompositeOperation='lighter';
+  var halo=ctx.createRadialGradient(ix,iy,2,ix,iy,sh.R*1.02);
+  halo.addColorStop(0,'rgba(170,225,255,'+(.15*globalA)+')');
+  halo.addColorStop(.55,'rgba(140,210,255,'+(.08*globalA)+')');
+  halo.addColorStop(1,'rgba(140,210,255,0)');
+  ctx.fillStyle=halo;
+  ctx.beginPath();ctx.arc(ix,iy,sh.R*1.02,0,7);ctx.fill();
+  ctx.restore();
+  colored.forEach(function(p){
+    var wave=Math.exp(-Math.pow((p.dist-ripple)/.16,2)); /* 漣漪掃過的面板短暫增亮 */
+    var bright=Math.min(1,p.bright*(.86+.14*Math.sin(G.time*7+p.phase))+wave*.5);
+    var a=p.appear*globalA;
+    shieldPath(p.pts);
+    ctx.fillStyle='rgba('+(125+95*bright|0)+','+(195+45*bright|0)+',255,'+
+      ((.34+.36*bright)*a)+')';
     ctx.fill();
-    ctx.strokeStyle='rgba(28,88,140,'+(.34*p.a)+')';ctx.lineWidth=2.1*S;ctx.stroke();
-    ctx.strokeStyle='rgba(225,248,255,'+((.35+.6*p.bright)*p.a)+')';ctx.lineWidth=1.05*S;ctx.stroke();
-    /* 面板內圈細線，做出水晶切面感 */
-    ctx.beginPath();
-    p.pts.forEach(function(pt,i){
-      var x=p.center[0]+(pt[0]-p.center[0])*.68,y=p.center[1]+(pt[1]-p.center[1])*.68;
-      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
-    ctx.closePath();
-    ctx.strokeStyle='rgba(255,255,255,'+(.16*p.bright*p.a)+')';ctx.lineWidth=.8*S;ctx.stroke();});
-  /* 玻璃質感：以下光影都裁切在面板聯集內，邊緣維持六邊形凹凸 */
+    ctx.strokeStyle='rgba(24,80,130,'+(.38*a)+')';ctx.lineWidth=2.2*S;ctx.stroke();
+    ctx.strokeStyle='rgba(215,248,255,'+((.55+.45*bright)*a)+')';
+    ctx.lineWidth=1.2*S;ctx.stroke();});
+  /* 玻璃質感：光影裁切在接觸面聯集內，邊緣維持面板凹凸 */
   ctx.save();ctx.clip(union);ctx.globalCompositeOperation='lighter';
-  var glow=ctx.createRadialGradient(ix,iy,2,ix,iy,48*S);
-  glow.addColorStop(0,'rgba(255,255,255,'+(.5*globalA)+')');
+  var glow=ctx.createRadialGradient(ix,iy,2,ix,iy,sh.R*.55);
+  glow.addColorStop(0,'rgba(255,255,255,'+(.42*globalA)+')');
   glow.addColorStop(.35,'rgba(170,225,255,'+(.22*globalA)+')');
   glow.addColorStop(1,'rgba(140,210,255,0)');
-  ctx.fillStyle=glow;ctx.fillRect(ix-50*S,iy-50*S,100*S,100*S);
-  /* 斜向反光帶 */
-  var sheen=ctx.createLinearGradient(ix-(tx+nx)*46*S,iy-(ty+ny)*46*S,ix+(tx+nx)*46*S,iy+(ty+ny)*46*S);
+  ctx.fillStyle=glow;ctx.fillRect(ix-sh.R,iy-sh.R,sh.R*2,sh.R*2);
+  var sheen=ctx.createLinearGradient(
+    ix-(sh.tx+sh.nx)*sh.R*.8,iy-(sh.ty+sh.ny)*sh.R*.8,
+    ix+(sh.tx+sh.nx)*sh.R*.8,iy+(sh.ty+sh.ny)*sh.R*.8);
   sheen.addColorStop(0,'rgba(255,255,255,0)');
-  sheen.addColorStop(.38,'rgba(255,255,255,'+(.17*globalA)+')');
+  sheen.addColorStop(.38,'rgba(255,255,255,'+(.16*globalA)+')');
   sheen.addColorStop(.55,'rgba(255,255,255,0)');
-  ctx.fillStyle=sheen;ctx.fillRect(ix-50*S,iy-50*S,100*S,100*S);
-  /* 從擊中點擴散的微光漣漪（主波 + 尾波） */
-  [[0,3,.9],[.13,1.8,.5]].forEach(function(rp){
-    var ra=age-rp[0];if(ra<0||ra>=.6)return;
-    var rr=43*(1-Math.pow(1-ra/.6,2))*S;
-    ctx.beginPath();ctx.arc(ix,iy,rr,0,7);
-    ctx.strokeStyle='rgba(235,250,255,'+((1-ra/.6)*rp[2]*globalA)+')';
-    ctx.lineWidth=rp[1]*S*(1-ra/.6)+.5;ctx.stroke();});
+  ctx.fillStyle=sheen;ctx.fillRect(ix-sh.R,iy-sh.R,sh.R*2,sh.R*2);
   ctx.restore();
   /* 擊中點白色星芒閃光 */
   if(age<.3){
-    var sa=(1-age/.3)*globalA,sl=(30+26*Math.min(1,age/.07))*S,sw=4.6*S;
+    var sa=(1-age/.3)*globalA,sl=(24+22*Math.min(1,age/.07))*S,sw=4.2*S;
     ctx.save();ctx.globalCompositeOperation='lighter';
     var core=ctx.createRadialGradient(ix,iy,1,ix,iy,20*S);
     core.addColorStop(0,'rgba(255,255,255,'+(.95*sa)+')');
     core.addColorStop(1,'rgba(160,220,255,0)');
     ctx.fillStyle=core;ctx.beginPath();ctx.arc(ix,iy,20*S,0,7);ctx.fill();
     ctx.beginPath(); /* 四芒星：長芒沿球面法線與切線 */
-    [[nx,ny,sl],[tx,ty,sl*.72],[-nx,-ny,sl],[-tx,-ty,sl*.72]].forEach(function(d,i){
-      var px=-d[1],py=d[0];
-      if(i===0)ctx.moveTo(ix+d[0]*d[2],iy+d[1]*d[2]);
-      else ctx.lineTo(ix+d[0]*d[2],iy+d[1]*d[2]);
-      ctx.lineTo(ix+d[0]*sw+px*sw,iy+d[1]*sw+py*sw);});
+    [[sh.nx,sh.ny,sl],[sh.tx,sh.ty,sl*.72],[-sh.nx,-sh.ny,sl],[-sh.tx,-sh.ty,sl*.72]]
+      .forEach(function(d,i){
+        var px=-d[1],py=d[0];
+        if(i===0)ctx.moveTo(ix+d[0]*d[2],iy+d[1]*d[2]);
+        else ctx.lineTo(ix+d[0]*d[2],iy+d[1]*d[2]);
+        ctx.lineTo(ix+d[0]*sw+px*sw,iy+d[1]*sw+py*sw);});
     ctx.closePath();
     ctx.fillStyle='rgba(255,255,255,'+(.92*sa)+')';ctx.fill();
     ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ix,iy,4.2*S,0,7);ctx.fill();
@@ -770,9 +857,11 @@ function drawChar(who){
   ctx.fillStyle='rgba(30,42,32,.35)';
   ctx.beginPath();ctx.ellipse(ch.x,ch.y+56*S,30*S,9*S,0,0,7);ctx.fill();
   var h=(who==='fern'?106:102)*S;
+  var shield=prepareShield(ch,who);
+  drawShieldBack(shield); /* 虛線球體在角色身後 */
   drawImg(ctx,charSprite(who),ch.x,ch.y+bob,h);
   if(who==='fern')drawShieldHint(ch);
-  drawShieldSphere(ch,who);
+  drawShieldFront(shield); /* 顯色接觸面在角色身前 */
 }
 function drawObstacle(o){
   var bob=Math.sin(G.time*1.8+o.x)*2.5*S;
