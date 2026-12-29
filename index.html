@@ -95,7 +95,7 @@
 <canvas id="game"></canvas>
 <div id="loadStatus">圖 0/46</div>
 <div class="topbtns">
-  <button id="soundBtn" aria-label="音效開關">♪</button>
+  <button id="soundBtn" aria-label="音樂與音效開關">♪</button>
   <button id="restartBtn" aria-label="重新開始">↻</button>
 </div>
 
@@ -225,12 +225,13 @@ setTimeout(finishLoad,3000);
 /* ---------- audio ---------- */
 var AC=null,muted=false;
 function audio(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}
-  if(AC&&AC.state==='suspended')AC.resume();return AC;}
+  if(AC&&AC.state!=='running')AC.resume();
+  if(AC&&typeof musInit==='function')musInit();return AC;}
 function tone(f0,f1,dur,type,vol){if(muted||!audio())return;var t=AC.currentTime;
   var o=AC.createOscillator(),g=AC.createGain();o.type=type||'sine';
   o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(30,f1),t+dur);
   g.gain.setValueAtTime(vol||.12,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
-  o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+dur+.02);}
+  o.connect(g);g.connect(sfxGain||AC.destination);o.start(t);o.stop(t+dur+.02);}
 var SFX={fire:function(){tone(1400,300,.28,'sawtooth',.05);tone(2100,700,.2,'sine',.08);},
  block:function(){tone(880,1320,.14,'sine',.11);tone(1760,1760,.1,'triangle',.05);},
  bounce:function(){tone(520,420,.07,'triangle',.04);},
@@ -238,6 +239,151 @@ var SFX={fire:function(){tone(1400,300,.28,'sawtooth',.05);tone(2100,700,.2,'sin
  portal:function(){tone(600,1800,.25,'sine',.07);},
  crack:function(){tone(300,90,.18,'square',.06);},
  boom:function(){tone(160,38,.6,'sawtooth',.16);}};
+/* ---------- music: Celtic folk theme (original melody, D major 6/8) ----------
+   同一旋律分層編曲：開場慢版鋼琴；進遊戲木笛＋豎琴＋輕手鼓，
+   芙莉蓮每掉一血在小節邊界淡入一層（小提琴→撥弦/低音→手鼓加密→全開）。 */
+var sfxGain=null,musicGain=null,layerGain={};
+var MUS={on:false,mode:'title',pendingMode:null,step:0,nextT:0,timer:null,level:1,pendingLevel:1};
+/* 旋律：[midi, 八分音符數]，共 16 小節 = 96 個八分 */
+var MELODY=[[74,1],[78,1],[81,1],[78,1],[74,1],[78,1],
+ [76,1],[74,1],[71,1],[74,1],[71,1],[67,1],
+ [69,1],[71,1],[74,1],[71,1],[69,1],[66,1],
+ [64,2],[66,1],[62,3],
+ [74,1],[78,1],[81,1],[78,1],[74,1],[78,1],
+ [79,1],[78,1],[76,1],[78,1],[76,1],[74,1],
+ [71,1],[74,1],[78,1],[76,1],[74,1],[71,1],
+ [69,6],
+ [78,1],[81,1],[86,1],[81,1],[78,1],[81,1],
+ [79,1],[81,1],[79,1],[78,1],[76,1],[74,1],
+ [76,1],[74,1],[71,1],[74,1],[71,1],[67,1],
+ [69,1],[71,1],[69,1],[66,1],[64,1],[66,1],
+ [74,1],[78,1],[81,1],[78,1],[74,1],[78,1],
+ [76,1],[74,1],[71,1],[74,1],[71,1],[67,1],
+ [69,1],[71,1],[74,1],[71,1],[69,1],[66,1],
+ [64,3],[62,3]];
+var MEL_AT={};(function(){var s=0;MELODY.forEach(function(n){MEL_AT[s]=n;s+=n[1];});})();
+var CHORDS={D:[50,57,62,66,69],Em:[52,59,64,67,71],Bm:[47,54,59,62,66],
+  A:[45,52,57,61,64],G:[43,50,55,59,62]};
+/* 每小節兩拍（附點四分）的和弦 */
+var PROG=[['D','D'],['Em','Em'],['Bm','A'],['A','D'],['D','D'],['G','G'],
+ ['Bm','Bm'],['A','A'],['D','D'],['G','G'],['Em','Em'],['A','A'],
+ ['D','D'],['Em','Em'],['Bm','A'],['A','D']];
+function mf(m){return 440*Math.pow(2,(m-69)/12);}
+function musInit(){
+  if(musicGain||!AC)return;
+  sfxGain=AC.createGain();sfxGain.gain.value=1;sfxGain.connect(AC.destination);
+  musicGain=AC.createGain();musicGain.gain.value=muted?0:.5;musicGain.connect(AC.destination);
+  ['piano','flute','harp','drum','violin','pizz','bass'].forEach(function(k){
+    layerGain[k]=AC.createGain();layerGain[k].gain.value=0;layerGain[k].connect(musicGain);});
+}
+function env(g,t,peak,a,dur,rel){
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+a);
+  g.gain.setValueAtTime(peak,t+Math.max(a,dur-rel));
+  g.gain.linearRampToValueAtTime(0,t+dur);}
+function vib(osc,t,rate,depth,dur){
+  var l=AC.createOscillator(),lg=AC.createGain();
+  l.frequency.value=rate;lg.gain.setValueAtTime(0,t);
+  lg.gain.linearRampToValueAtTime(depth,t+Math.min(.25,dur*.6));
+  l.connect(lg);lg.connect(osc.frequency);l.start(t);l.stop(t+dur+.05);}
+function mNote(dest,type,freq,t,dur,peak,attack,filterF){
+  var o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=freq;
+  env(g,t,peak,attack,dur,Math.min(.12,dur*.4));
+  if(filterF){var fl=AC.createBiquadFilter();fl.type='lowpass';fl.frequency.value=filterF;
+    o.connect(fl);fl.connect(g);}else o.connect(g);
+  g.connect(dest);o.start(t);o.stop(t+dur+.05);return o;}
+function playFlute(m,t,dur){
+  var o=mNote(layerGain.flute,'sine',mf(m),t,dur,.16,.035);
+  mNote(layerGain.flute,'triangle',mf(m)*2,t,dur,.028,.04);
+  vib(o,t,5.2,mf(m)*.006,dur);}
+function playViolin(m,t,dur){
+  var o=mNote(layerGain.violin,'sawtooth',mf(m),t,dur,.05,.07,1900);
+  vib(o,t,5.6,mf(m)*.008,dur);}
+function pluck(dest,m,t,peak,decay,type){
+  var o=AC.createOscillator(),g=AC.createGain();o.type=type||'triangle';o.frequency.value=mf(m);
+  g.gain.setValueAtTime(peak,t);g.gain.exponentialRampToValueAtTime(.0001,t+decay);
+  o.connect(g);g.connect(dest);o.start(t);o.stop(t+decay+.05);}
+function playPiano(m,t,dur){
+  pluck(layerGain.piano,m,t,.20,Math.max(1.1,dur*1.4),'triangle');
+  pluck(layerGain.piano,m+12,t,.05,.7,'sine');}
+var noiseBuf=null;
+function playDrum(t,peak,deep){
+  if(!noiseBuf){noiseBuf=AC.createBuffer(1,AC.sampleRate*.3,AC.sampleRate);
+    var d=noiseBuf.getChannelData(0);
+    for(var i=0;i<d.length;i++)d[i]=Math.random()*2-1;}
+  var src=AC.createBufferSource();src.buffer=noiseBuf;
+  var fl=AC.createBiquadFilter();fl.type='lowpass';fl.frequency.value=deep?420:900;
+  var g=AC.createGain();g.gain.setValueAtTime(peak,t);
+  g.gain.exponentialRampToValueAtTime(.0001,t+(deep?.22:.1));
+  src.connect(fl);fl.connect(g);g.connect(layerGain.drum);src.start(t);src.stop(t+.3);
+  if(deep){var o=AC.createOscillator(),og=AC.createGain();
+    o.type='sine';o.frequency.setValueAtTime(105,t);
+    o.frequency.exponentialRampToValueAtTime(62,t+.16);
+    og.gain.setValueAtTime(peak*.9,t);og.gain.exponentialRampToValueAtTime(.0001,t+.2);
+    o.connect(og);og.connect(layerGain.drum);o.start(t);o.stop(t+.25);}}
+function layerTargets(){
+  if(MUS.mode==='title')return{piano:1,flute:0,harp:0,drum:0,violin:0,pizz:0,bass:0};
+  var L=MUS.level;
+  return{piano:0,flute:1,harp:1,drum:1,violin:L>=2?1:0,
+    pizz:L>=3?1:0,bass:L>=3?1:.35};}
+function applyLayers(t,fade){
+  var tg=layerTargets();
+  for(var k in tg){var g=layerGain[k].gain;
+    g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);
+    g.linearRampToValueAtTime(tg[k],t+fade);}}
+function scheduleStep(step,t){
+  var eighth=MUS.mode==='title'?.30:.21;
+  var bar=(step/6|0)%16, inBar=step%6, beat=inBar<3?0:1;
+  var chord=CHORDS[PROG[bar][beat]];
+  var note=MEL_AT[step%96];
+  if(MUS.mode==='title'){
+    if(note)playPiano(note[0],t,note[1]*eighth);
+    if(inBar%3===0)pluck(layerGain.piano,chord[0]+12,t,.07,1.4,'triangle');
+    if(inBar===2||inBar===5)pluck(layerGain.piano,chord[2]+12,t,.045,1.1,'sine');
+    return eighth;}
+  if(note){var d=note[1]*eighth;
+    playFlute(note[0],t,d*1.05);
+    if(MUS.level>=2)playViolin(note[0],t,d*1.02);
+    if(MUS.level>=5)playViolin(note[0]+4,t,d*1.02);}
+  /* 豎琴琶音 */
+  var arpIdx=[1,2,3,2,3,4][inBar];
+  pluck(layerGain.harp,chord[Math.min(arpIdx,chord.length-1)]+12,t,.055,.55,'triangle');
+  /* 低音：每拍根音（第3層起加重，另加五音） */
+  if(inBar%3===0){pluck(layerGain.bass,chord[0],t,.16,.8,'sine');
+    if(MUS.level>=3)pluck(layerGain.bass,chord[1],t+2*eighth,.09,.5,'sine');}
+  /* 撥弦和弦（第3層起，反拍） */
+  if(MUS.level>=3&&(inBar===1||inBar===4)){
+    pluck(layerGain.pizz,chord[2]+12,t,.05,.28,'triangle');
+    pluck(layerGain.pizz,chord[3]+12,t,.04,.28,'triangle');}
+  /* 手鼓：基礎輕敲每拍，第4層起加密到每個八分 */
+  if(inBar%3===0)playDrum(t,.20,true);
+  else if(MUS.level>=4)playDrum(t,inBar%3===2?.10:.06,false);
+  else if(inBar===5)playDrum(t,.05,false);
+  return eighth;}
+function musTick(){
+  if(!AC)return;
+  while(MUS.nextT<AC.currentTime+.14){
+    var step=MUS.step;
+    if(MUS.pendingMode&&step%3===0){MUS.mode=MUS.pendingMode;MUS.pendingMode=null;
+      applyLayers(MUS.nextT,MUS.mode==='title'?1.2:.7);}
+    if(step%6===0){
+      var want=(MUS.mode==='game'&&typeof G!=='undefined'&&G)?
+        Math.max(1,Math.min(5,6-Math.max(1,G.frieren.hp))):MUS.level;
+      if(want!==MUS.level){MUS.level=want;applyLayers(MUS.nextT,1.26);}}
+    var dur=scheduleStep(step,MUS.nextT);
+    MUS.nextT+=dur;MUS.step=(step+1)%96;}}
+function startMusic(mode){
+  if(!audio())return;musInit();
+  if(MUS.on){if(MUS.mode!==mode)MUS.pendingMode=mode;return;}
+  MUS.on=true;MUS.mode=mode;MUS.step=0;MUS.level=1;
+  MUS.nextT=AC.currentTime+.08;applyLayers(MUS.nextT,.8);
+  MUS.timer=setInterval(musTick,30);musTick();}
+function setMusicMode(mode){
+  if(!MUS.on){startMusic(mode);return;}
+  if(MUS.mode!==mode)MUS.pendingMode=mode;}
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden&&AC&&AC.state!=='running')AC.resume();});
+if(AC===null){/* AC 建立後由 audio() 補 musInit */}
+
 
 /* ---------- state ---------- */
 var DIRS={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
@@ -1177,6 +1323,7 @@ function showEnd(){
     '「……我輸了啊。費倫，你已經是個出色的魔法使了。」':
     '「今天就到這裡吧。回去之後，把剛才的路線再想一遍。」';
   document.getElementById('endScreen').hidden=false;
+  setMusicMode('title');
 }
 /* ---------- 新手引導漫畫欄 ----------
    開啟時：攻擊教學在第一個攻擊魔法開始前（進遊戲立刻）顯示，
@@ -1199,18 +1346,26 @@ function hideTutorial(){
 document.getElementById('tutOverlay').addEventListener('pointerdown',function(e){
   e.preventDefault();hideTutorial();});
 document.getElementById('startBtn').addEventListener('click',function(){
-  audio();
+  audio();setMusicMode('game');
   TUT.enabled=document.getElementById('tutToggle').checked;
   TUT.attackShown=false;TUT.defenseShown=false;
   document.getElementById('startScreen').hidden=true;newGame();
   if(TUT.enabled)showTutorial('attack');});
 document.getElementById('againBtn').addEventListener('click',function(){
-  audio();hideTutorial();document.getElementById('endScreen').hidden=true;newGame();});
+  audio();setMusicMode('game');hideTutorial();document.getElementById('endScreen').hidden=true;newGame();});
 document.getElementById('restartBtn').addEventListener('click',function(){
-  audio();hideTutorial();document.getElementById('endScreen').hidden=true;
+  audio();setMusicMode('game');hideTutorial();document.getElementById('endScreen').hidden=true;
   document.getElementById('startScreen').hidden=true;newGame();});
 document.getElementById('soundBtn').addEventListener('click',function(){
-  muted=!muted;this.textContent=muted?'✕':'♪';if(!muted)audio();});
+  muted=!muted;this.textContent=muted?'✕':'♪';
+  if(!muted)audio();
+  if(musicGain)musicGain.gain.linearRampToValueAtTime(muted?0:.5,AC.currentTime+.25);});
+/* 第一次觸控後才啟動音樂（iOS 限制）：開場慢版鋼琴 */
+document.addEventListener('pointerdown',function(){
+  audio();
+  if(!document.getElementById('startScreen').hidden)startMusic('title');
+  else if(MUS.on&&AC&&AC.state!=='running')AC.resume();
+},{passive:true});
 
 /* ---------- main loop ---------- */
 var lastT=performance.now();
