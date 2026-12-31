@@ -82,7 +82,7 @@
     border-color:rgba(220,200,255,.7)}
   .tut-toggle input:checked+.switch::after{transform:translateX(22px);background:#fff}
   .tut-toggle input:focus-visible+.switch{outline:2px solid #bfe6ff;outline-offset:2px}
-  /* 模式切換：攻擊練習（預設）／防護練習 toggle switch */
+  /* 模式切換：攻擊練習（預設）／防禦練習 toggle switch */
   .mode-toggle{display:flex;align-items:center;gap:12px;padding:10px 18px;
     border-radius:999px;background:rgba(18,16,38,.55);
     border:1px solid rgba(200,220,255,.35);backdrop-filter:blur(3px)}
@@ -148,7 +148,7 @@
 <div id="loadStatus">圖 0/64</div>
 <div class="topbtns">
   <button id="soundBtn" aria-label="音樂與音效開關">♪</button>
-  <button id="restartBtn" aria-label="重新開始">↻</button>
+  <button id="restartBtn" aria-label="回到主畫面">↻</button>
 </div>
 <div id="ultWrap">
   <button id="ultBtn" aria-label="大招：高速連發" disabled>高速<br>連發</button>
@@ -164,8 +164,8 @@
       <div class="mode-toggle">
         <span class="mode-label active" id="modeAttackLabel">攻擊練習</span>
         <button type="button" id="modeSwitch" role="switch" aria-checked="false"
-          aria-label="練習模式切換：攻擊練習或防護練習"><span class="knob"></span></button>
-        <span class="mode-label" id="modeGuardLabel">防護練習</span>
+          aria-label="練習模式切換：攻擊練習或防禦練習"><span class="knob"></span></button>
+        <span class="mode-label" id="modeGuardLabel">防禦練習</span>
       </div>
       <p class="mode-desc" id="modeDesc">左手切盾、右手移動，擊中芙莉蓮獲勝</p>
       <label class="tut-toggle">
@@ -480,13 +480,13 @@ if(AC===null){/* AC 建立後由 audio() 補 musInit */}
 var DIRS={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
 var DIR_LABEL={up:'前',down:'後',left:'左',right:'右'};
 var G=null;
-var MODE='attack'; /* 'attack'=攻擊練習（預設）／'guard'=防護練習，開場 toggle 切換 */
+var MODE='attack'; /* 'attack'=攻擊練習（預設）／'guard'=防禦練習，開場 toggle 切換 */
 function newGame(){
   clearTimeout(ultCutTimer);ultCutTimer=null;
   document.getElementById('ultOverlay').hidden=true;
   document.getElementById('ultWrap').classList.remove('above');
   G={state:'aim',mode:MODE,time:0,rally:0,balls:[],particles:[],flashes:[],shake:0,slowmo:0,
-     /* 防護練習守護目標耐久各 5：frieren.hp 鏡像銅像耐久、fern.hp 鏡像修塔爾克耐久，
+     /* 防禦練習守護目標耐久各 5：frieren.hp 鏡像銅像耐久、fern.hp 鏡像修塔爾克耐久，
         階段／背景／音樂／複製體邏輯共用；人物本身不扣血 */
      targets:{statue:{hp:5,flash:0},stark:{hp:5,flash:0}},
      aimAngle:-Math.PI/2,aiming:false,aimTime:0,aimWarned:false,round:1,
@@ -501,12 +501,12 @@ function newGame(){
      obstacles:[]};
   layoutRound(true);
   if(G.mode==='guard'){
-    say('frieren','防護練習。守好修塔爾克，別讓光束打中他；打中欣梅爾銅像，就算你贏。');
+    say('frieren','防禦練習。守好修塔爾克，別讓光束打中他；打中欣梅爾銅像，就算你贏。');
     say('fern','修塔爾克先生，請忍耐一下……',2.6);
     say('stark','為什麼是我被綁著啊——！',2.6);
   }else say('frieren','來吧，費倫。讓我看看你最近的練習成果。');
 }
-/* 防護練習：欣梅爾銅像在芙莉蓮背後（上半場後方、正面朝玩家），
+/* 防禦練習：欣梅爾銅像在芙莉蓮背後（上半場後方、正面朝玩家），
    被綁的修塔爾克在費倫背後（下半場後方、面向場地中央，玩家只看到背面）。
    禁入圈：守護者不能進入目標周圍的圈，只能在圈外移動擋光束 */
 var KEEP_OUT=78; /* 禁入圈半徑（×S） */
@@ -527,7 +527,7 @@ function stageObstacles(hp){
   if(hp===5){P(.2,.4);P(.8,.4);}
   else if(hp===4){P(.2,.4);P(.8,.4);o.push({type:'crystal',x:a.x+a.w*.5,y:a.y+a.h*.5,r:23*S,state:0});}
   else if(hp===3){P(.16,.42);P(.84,.42);
-    /* 防護練習銅像已是守護目標，中場不放第二座 */
+    /* 防禦練習銅像已是守護目標，中場不放第二座 */
     if(!G||G.mode!=='guard')o.push({type:'statue',x:a.x+a.w*.5,y:a.y+a.h*.45,r:37*S,state:0});}
   else if(hp===2){P(.5,.34);o.push({type:'portal',x:a.x+a.w*.17,y:a.y+a.h*.52,r:30*S,state:0,pair:1});
                    o.push({type:'portal',x:a.x+a.w*.83,y:a.y+a.h*.52,r:30*S,state:0,pair:0});}
@@ -980,7 +980,7 @@ function stepBall(b,dt){
     }
     /* characters */
     if(checkChar('frieren',b)||checkChar('fern',b))return true;
-    /* 防護練習守護目標 */
+    /* 防禦練習守護目標 */
     if(G.mode==='guard'&&checkTarget(b))return true;
   }
   return false;
@@ -1000,7 +1000,7 @@ function checkChar(who,b){
   var dx=b.x-ch.x,dy=b.y-ch.y,d=Math.hypot(dx,dy);
   var shieldR=60*S,bodyR=30*S;
   var toward=(b.vx*dx+b.vy*dy)<0;
-  /* 防護練習：雙方自動防禦，任意方向打中人物都擋下反彈，人物不扣血不僵直，
+  /* 防禦練習：雙方自動防禦，任意方向打中人物都擋下反彈，人物不扣血不僵直，
      靠站位保護背後的守護目標分勝負 */
   if(d<shieldR+b.r&&toward&&(G.mode==='guard'||shieldCovers(ch.shield,dx,dy))){
     var nx=dx/(d||1),ny=dy/(d||1),sp=ballSpeed();
@@ -1019,7 +1019,7 @@ function checkChar(who,b){
     onHit(who,b);return true;}
   return false;
 }
-/* 防護練習：光束打中守護目標扣 1 點耐久（自家目標被反彈打中照樣扣分），
+/* 防禦練習：光束打中守護目標扣 1 點耐久（自家目標被反彈打中照樣扣分），
    回合重置重新發射；先打爆對方目標獲勝 */
 function checkTarget(b){
   var names=['statue','stark'];
@@ -1079,7 +1079,7 @@ function updateMimic(dt){
     if(G.distractCd<=0){G.distractT=1.5;G.distractCd=6+Math.random()*4;
       tone(1046,1568,.14,'sine',.05);}}
 }
-/* 防護練習芙莉蓮 AI：靠站位守護銅像——預判打向銅像的光束，
+/* 防禦練習芙莉蓮 AI：靠站位守護銅像——預判打向銅像的光束，
    站到光束與銅像之間（禁入圈外）擋下；無威脅時在銅像前方待命並跟隨費倫位置。
    寶箱怪分心時站錯位露出銅像（進攻窗口）；複製體移動更快、站位更準、不分心 */
 function updateFrierenGuardAI(dt){
@@ -1123,7 +1123,7 @@ function updateFrierenGuardAI(dt){
   updateReplicaStealth(dt);
 }
 /* 魔力探知假動作：複製體約每 5~8 秒半透明化約 1 秒（攻擊練習看不見盾方向、
-   防護練習看不清站位），判定照常 */
+   防禦練習看不清站位），判定照常 */
 function updateReplicaStealth(dt){
   if(!G.replica)return;
   if(G.stealthT>0){G.stealthT=Math.max(0,G.stealthT-dt);
@@ -1544,7 +1544,7 @@ function drawChar(who){
   if(who==='fern')drawShieldHint(ch);
   drawShieldFront(shield); /* 顯色接觸面在角色身前 */
 }
-/* 防護練習守護目標＋禁入圈（銅像正面朝玩家、修塔爾克背面朝場地中央，
+/* 防禦練習守護目標＋禁入圈（銅像正面朝玩家、修塔爾克背面朝場地中央，
    大小與人物一致；被打中時震動閃光；耐久只顯示在上方 HUD，目標旁不重複顯示） */
 function drawTargets(){
   if(G.mode!=='guard')return;
@@ -1693,7 +1693,7 @@ function drawHUD(){
   if(G.frieren.hp===1&&!G.replica&&G.state!=='replicaIntro')stageTxt='全力＋寶箱怪';
   var label=(G.state==='rally'||G.state==='ultAim'||G.state==='ultCut')?('來回 '+G.rally+(G.rally>=8?' · 可摧毀障礙物':G.rally>=5?' · 分裂':G.rally>=3?' · 強化':'')):('回合 '+G.round+' · '+stageTxt);
   ctx.font='700 13px sans-serif';var lw=ctx.measureText(label).width+22;
-  var labelX=G.mode==='guard'?a.x+lw/2+6:W/2; /* 防護練習銅像在正上方中央，階段牌靠左不遮銅像 */
+  var labelX=G.mode==='guard'?a.x+lw/2+6:W/2; /* 防禦練習銅像在正上方中央，階段牌靠左不遮銅像 */
   ctx.fillStyle='rgba(16,28,21,.72)';roundRect(ctx,labelX-lw/2,a.y+7,lw,24,12);ctx.fill();
   ctx.strokeStyle='rgba(168,220,255,.4)';ctx.lineWidth=1;roundRect(ctx,labelX-lw/2,a.y+7,lw,24,12);ctx.stroke();
   ctx.textAlign='center';ctx.fillStyle='#cfeaff';
@@ -1890,7 +1890,7 @@ canvas.addEventListener('pointerdown',function(e){
     pointers[e.pointerId]={role:'aim',sx:p.x,sy:p.y};
     G.aiming=true;G.aimPower=0;G.powerTier=0;return;}
   if(G.state==='rally'){
-    if(G.mode==='guard'){ /* 防護練習左手切盾停用：拖曳移動站位即可（同時只認一指移動） */
+    if(G.mode==='guard'){ /* 防禦練習左手切盾停用：拖曳移動站位即可（同時只認一指移動） */
       var hasMove=false;
       for(var k in pointers)if(pointers[k].role==='move')hasMove=true;
       if(!hasMove)pointers[e.pointerId]={role:'move',lx:p.x,ly:p.y};
@@ -1977,7 +1977,7 @@ function showEnd(){
   G.state='over';
   var win=G.frieren.hp<=0;
   if(G.mode==='guard'){
-    document.getElementById('endTitle').textContent=win?'防護練習成功':'訓練結束';
+    document.getElementById('endTitle').textContent=win?'防禦練習成功':'訓練結束';
     document.getElementById('endSub').textContent=win?'欣梅爾銅像倒下了':'修塔爾克倒下了';
     document.getElementById('endImg').src=imgSrc(win?'frieren-shy':'frieren-smile');
     document.getElementById('endQuote').textContent=win?
@@ -2044,8 +2044,14 @@ document.getElementById('startBtn').addEventListener('click',function(){
 document.getElementById('againBtn').addEventListener('click',function(){
   audio();setMusicMode('game');hideTutorial();document.getElementById('endScreen').hidden=true;newGame();});
 document.getElementById('restartBtn').addEventListener('click',function(){
-  audio();setMusicMode('game');hideTutorial();document.getElementById('endScreen').hidden=true;
-  document.getElementById('startScreen').hidden=true;newGame();});
+  /* 迴旋符號：回到遊戲主畫面（開場首頁），可重選模式／新手引導，不直接重開一局 */
+  audio();setMusicMode('title');hideTutorial();
+  document.getElementById('endScreen').hidden=true;
+  document.getElementById('startScreen').hidden=false;
+  var ls=document.getElementById('loadStatus');
+  ls.style.display='';ls.textContent=loadStatusText(); /* 圖檢測只在首頁顯示，回首頁重新顯示 */
+  pointers={};
+  newGame();G.dialogueQueue=[]; /* 狀態重置（血量／能量／光束歸零），首頁背景下不播開場對話 */});
 document.getElementById('ultBtn').addEventListener('click',function(){
   audio();
   if(G&&(G.state==='ultAim'||G.state==='ultCut'))cancelUlt();else pressUlt();});
