@@ -13,10 +13,9 @@
   .topbtns{position:fixed;top:7px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:5}
   .topbtns button{width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.35);
     background:rgba(20,34,28,.72);color:#eaf4ff;font-size:15px;cursor:pointer}
-  /* 大招鈕（含能量點）：費倫這一側的場地左下角——右半邊留給移動拖曳，
-     中央底部留給修塔爾克與禁入圈，左手點大招時右手移動不中斷。
+  /* 大招鈕（含能量點）：費倫這一側的場地右下角——中央底部留給修塔爾克與禁入圈。
      實際座標由 resize() 依場地位置設定，這裡是載入前的預設 */
-  #ultWrap{position:fixed;left:10px;z-index:5;display:flex;flex-direction:column;align-items:center;gap:5px;
+  #ultWrap{position:fixed;right:10px;z-index:5;display:flex;flex-direction:column;align-items:center;gap:5px;
     bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
   #ultBtn{width:62px;height:62px;border-radius:50%;border:2px solid rgba(168,220,255,.35);
     background:rgba(20,34,28,.72);color:#9db8c8;font-size:14px;font-weight:700;line-height:1.25;
@@ -591,11 +590,11 @@ function resize(){
   arena={x:(W-aw)/2,y:HUD,w:aw,h:Math.max(300,ah)};
   S=aw/400;
   var uw=document.getElementById('ultWrap');
-  if(uw){ /* 大招鈕貼場地左下角（費倫側）：避開右半邊移動拖曳區與中央底部的禁入圈；
+  if(uw){ /* 大招鈕貼場地右下角（費倫側右邊）：避開中央底部的修塔爾克與禁入圈；
              場地若延伸到手機底部列下方，再抬高底部列的高度免得被擋住 */
     var bp=parseFloat(getComputedStyle(document.body).getPropertyValue('--bottom-padding'))||0;
-    uw.style.bottom='auto';
-    uw.style.left=(arena.x+8)+'px';
+    uw.style.bottom='auto';uw.style.right='auto';
+    uw.style.left=(arena.x+arena.w-uw.offsetWidth-8)+'px';
     uw.style.top=(arena.y+arena.h-uw.offsetHeight-10-Math.max(0,bp-bottomPad))+'px';}
   renderBG();
   if(G){ /* keep actors inside */
@@ -1545,8 +1544,8 @@ function drawChar(who){
   if(who==='fern')drawShieldHint(ch);
   drawShieldFront(shield); /* 顯色接觸面在角色身前 */
 }
-/* 防護練習守護目標＋禁入圈＋耐久愛心（銅像正面朝玩家、修塔爾克背面朝場地中央，
-   大小與人物一致；被打中時震動閃光） */
+/* 防護練習守護目標＋禁入圈（銅像正面朝玩家、修塔爾克背面朝場地中央，
+   大小與人物一致；被打中時震動閃光；耐久只顯示在上方 HUD，目標旁不重複顯示） */
 function drawTargets(){
   if(G.mode!=='guard')return;
   [['statue','himmel-statue','232,200,138'],['stark','stark-bound','255,170,150']]
@@ -1570,16 +1569,6 @@ function drawTargets(){
       g.addColorStop(0,'rgba(255,240,210,'+(.55*tg.flash)+')');
       g.addColorStop(1,'rgba(255,240,210,0)');
       ctx.fillStyle=g;ctx.beginPath();ctx.arc(t.x,t.y,64*S,0,7);ctx.fill();ctx.restore();}
-    /* 目標旁耐久愛心（偏右放，守護者站在目標正前方時不被蓋住，
-       也避開左下角的大招鈕） */
-    var hy=which==='statue'?t.y+66*S:t.y-66*S,px=t.x+102*S;
-    ctx.save();
-    ctx.fillStyle='rgba(16,28,21,.62)';
-    roundRect(ctx,px-52,hy-12,104,24,12);ctx.fill();
-    ctx.strokeStyle='rgba('+cfg[2]+',.45)';ctx.lineWidth=1;
-    roundRect(ctx,px-52,hy-12,104,24,12);ctx.stroke();
-    ctx.restore();
-    hearts(px-47,hy,tg.hp,tg.flash);
   });
 }
 function drawObstacle(o){
@@ -2049,6 +2038,7 @@ document.getElementById('startBtn').addEventListener('click',function(){
   audio();setMusicMode('game');
   TUT.enabled=document.getElementById('tutToggle').checked;
   TUT.attackShown=false;TUT.defenseShown=(MODE==='guard');
+  document.getElementById('loadStatus').style.display='none'; /* 「圖 n/N」只在首頁顯示 */
   document.getElementById('startScreen').hidden=true;newGame();
   if(TUT.enabled)showTutorial('attack');});
 document.getElementById('againBtn').addEventListener('click',function(){
