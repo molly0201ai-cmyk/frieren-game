@@ -13,8 +13,11 @@
   .topbtns{position:fixed;top:7px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:5}
   .topbtns button{width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.35);
     background:rgba(20,34,28,.72);color:#eaf4ff;font-size:15px;cursor:pointer}
-  /* 大招鈕：場地右上角，不擋左右手操作區，也不與上方 ♪/↻ 重疊 */
-  #ultWrap{position:fixed;top:64px;right:10px;z-index:5;display:flex;flex-direction:column;align-items:center;gap:5px}
+  /* 大招鈕（含能量點）：費倫這一側的場地左下角——右半邊留給移動拖曳，
+     中央底部留給修塔爾克與禁入圈，左手點大招時右手移動不中斷。
+     實際座標由 resize() 依場地位置設定，這裡是載入前的預設 */
+  #ultWrap{position:fixed;left:10px;z-index:5;display:flex;flex-direction:column;align-items:center;gap:5px;
+    bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
   #ultBtn{width:62px;height:62px;border-radius:50%;border:2px solid rgba(168,220,255,.35);
     background:rgba(20,34,28,.72);color:#9db8c8;font-size:14px;font-weight:700;line-height:1.25;
     letter-spacing:.08em;cursor:pointer;touch-action:none;padding:0;font-family:inherit;
@@ -588,8 +591,12 @@ function resize(){
   arena={x:(W-aw)/2,y:HUD,w:aw,h:Math.max(300,ah)};
   S=aw/400;
   var uw=document.getElementById('ultWrap');
-  if(uw){uw.style.top=(arena.y+8)+'px';
-    uw.style.right=Math.max(6,W-(arena.x+arena.w)+8)+'px';}
+  if(uw){ /* 大招鈕貼場地左下角（費倫側）：避開右半邊移動拖曳區與中央底部的禁入圈；
+             場地若延伸到手機底部列下方，再抬高底部列的高度免得被擋住 */
+    var bp=parseFloat(getComputedStyle(document.body).getPropertyValue('--bottom-padding'))||0;
+    uw.style.bottom='auto';
+    uw.style.left=(arena.x+8)+'px';
+    uw.style.top=(arena.y+arena.h-uw.offsetHeight-10-Math.max(0,bp-bottomPad))+'px';}
   renderBG();
   if(G){ /* keep actors inside */
     clampFern();clampFrieren();
@@ -1563,8 +1570,9 @@ function drawTargets(){
       g.addColorStop(0,'rgba(255,240,210,'+(.55*tg.flash)+')');
       g.addColorStop(1,'rgba(255,240,210,0)');
       ctx.fillStyle=g;ctx.beginPath();ctx.arc(t.x,t.y,64*S,0,7);ctx.fill();ctx.restore();}
-    /* 目標旁耐久愛心（偏左放，守護者站在目標正前方時不被蓋住） */
-    var hy=which==='statue'?t.y+66*S:t.y-66*S,px=t.x-102*S;
+    /* 目標旁耐久愛心（偏右放，守護者站在目標正前方時不被蓋住，
+       也避開左下角的大招鈕） */
+    var hy=which==='statue'?t.y+66*S:t.y-66*S,px=t.x+102*S;
     ctx.save();
     ctx.fillStyle='rgba(16,28,21,.62)';
     roundRect(ctx,px-52,hy-12,104,24,12);ctx.fill();
