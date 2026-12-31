@@ -13,6 +13,25 @@
   .topbtns{position:fixed;top:7px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:5}
   .topbtns button{width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.35);
     background:rgba(20,34,28,.72);color:#eaf4ff;font-size:15px;cursor:pointer}
+  /* 大招鈕：場地右上角，不擋左右手操作區，也不與上方 ♪/↻ 重疊 */
+  #ultWrap{position:fixed;top:64px;right:10px;z-index:5;display:flex;flex-direction:column;align-items:center;gap:5px}
+  #ultBtn{width:62px;height:62px;border-radius:50%;border:2px solid rgba(168,220,255,.35);
+    background:rgba(20,34,28,.72);color:#9db8c8;font-size:14px;font-weight:700;line-height:1.25;
+    letter-spacing:.08em;cursor:pointer;touch-action:none;padding:0;font-family:inherit;
+    transition:opacity .2s,border-color .2s,box-shadow .2s,color .2s}
+  #ultBtn:disabled{opacity:.55;cursor:default}
+  #ultBtn.ready{color:#fff;border-color:#a8dcff;
+    background:radial-gradient(circle at 50% 38%,rgba(90,170,255,.88),rgba(30,80,160,.88));
+    box-shadow:0 0 18px rgba(120,200,255,.75),0 0 4px rgba(200,240,255,.9);
+    animation:ultPulse 1.1s ease-in-out infinite}
+  #ultBtn.cancel{color:#ffe9b8;border-color:rgba(255,217,122,.85);opacity:1}
+  @keyframes ultPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+  @media (prefers-reduced-motion:reduce){#ultBtn.ready{animation:none}}
+  #ultPips{display:flex;gap:5px}
+  #ultPips span{width:11px;height:11px;border-radius:50%;
+    border:1.5px solid rgba(168,220,255,.55);background:rgba(20,34,28,.6)}
+  #ultPips span.on{background:radial-gradient(circle at 40% 35%,#fff,#7fd0ff 60%,#2e7fd8);
+    border-color:#cfeaff;box-shadow:0 0 8px rgba(127,208,255,.9)}
   .overlay{position:fixed;inset:0;z-index:10;display:flex;overflow-y:auto;
     background:radial-gradient(ellipse at 50% 35%,rgba(38,64,54,.88),rgba(10,18,14,.94));
     padding:14px 16px calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
@@ -97,6 +116,10 @@
 <div class="topbtns">
   <button id="soundBtn" aria-label="音樂與音效開關">♪</button>
   <button id="restartBtn" aria-label="重新開始">↻</button>
+</div>
+<div id="ultWrap">
+  <button id="ultBtn" aria-label="大招：高速連發" disabled>高速<br>連發</button>
+  <div id="ultPips" aria-hidden="true"><span></span><span></span><span></span></div>
 </div>
 
 <div class="overlay" id="startScreen">
@@ -392,7 +415,7 @@ var G=null;
 function newGame(){
   G={state:'aim',time:0,rally:0,balls:[],particles:[],flashes:[],shake:0,slowmo:0,
      aimAngle:-Math.PI/2,aiming:false,aimTime:0,aimWarned:false,round:1,
-     aimPower:0,powerTier:0,speedMul:1,hintT:9,
+     aimPower:0,powerTier:0,speedMul:1,hintT:9,energy:0,ultReady:false,ultPrev:null,
      flags:{},dialogue:null,dialogueQueue:[],pauseT:0,hitWho:null,
      fern:{x:0,y:0,vx:0,vy:0,hp:5,shield:'up',shieldPop:0,moveT:0,face:4,pose:'idle',poseT:0,
        shieldFlashT:0,shieldFlashDir:'up',shieldHitAng:-Math.PI/2,hpFlash:0,shieldHintT:0,shieldHintDir:'up'},
@@ -438,6 +461,9 @@ function resize(){
   var aw=Math.min(W-16,540),ah=H-HUD-bottomPad-8;
   arena={x:(W-aw)/2,y:HUD,w:aw,h:Math.max(300,ah)};
   S=aw/400;
+  var uw=document.getElementById('ultWrap');
+  if(uw){uw.style.top=(arena.y+8)+'px';
+    uw.style.right=Math.max(6,W-(arena.x+arena.w)+8)+'px';}
   renderBG();
   if(G){ /* keep actors inside */
     clampFern();clampFrieren();
@@ -546,6 +572,58 @@ function fire(power){
   burst(f.x+dx*52*S,f.y+dy*52*S,10+Math.round(16*power),'#bfe4ff',110+120*power);
   SFX.fire();
 }
+/* 大招「高速連發」：能量集滿後隨時按大招鈕發動（來回中也可），
+   畫面暫停——現有光束與芙莉蓮都凍結——進入反向拉弓瞄準，
+   放開一次射出 3 道光束（以瞄準方向為中心小角度扇形分散），
+   之後恢復來回，新舊光束一起彈射。瞄準中可按「取消」退回、不耗能量。 */
+function pressUlt(){
+  if(!G||!G.ultReady||TUT.showing)return;
+  if(G.state!=='aim'&&G.state!=='rally')return;
+  G.ultPrev=G.state;G.state='ultAim';
+  pointers={};G.aiming=false;G.aimPower=0;G.powerTier=0;
+  if(G.ultPrev==='rally'){ /* 預設瞄準芙莉蓮 */
+    var ang=Math.atan2(G.frieren.y-G.fern.y,G.frieren.x-G.fern.x);
+    G.aimAngle=Math.max(-Math.PI+.18,Math.min(-.18,ang));}
+  tone(520,1560,.32,'sine',.09);
+  flash(G.fern.x,G.fern.y,140*S);
+}
+function cancelUlt(){
+  if(!G||G.state!=='ultAim')return;
+  G.state=(G.ultPrev==='rally'&&G.balls.length)?'rally':'aim';
+  G.aiming=false;G.aimPower=0;G.powerTier=0;
+}
+function fireUlt(power){
+  power=Math.max(0,Math.min(1,power==null?.6:power));
+  G.energy=0;G.ultReady=false;
+  G.speedMul=.68+.82*power;
+  var f=G.fern,sp=ballSpeed(),r=(G.rally>=3?8.5:7)*S;
+  [-.12,0,.12].forEach(function(off){
+    var ang=G.aimAngle+off,dx=Math.cos(ang),dy=Math.sin(ang);
+    G.balls.push({x:f.x+dx*44*S,y:f.y+dy*44*S,vx:dx*sp,vy:dy*sp,r:r,
+      bounces:0,portalCd:0,crystalCd:0,trail:[]});});
+  G.state='rally';G.aiming=false;G.aimPower=0;G.powerTier=0;
+  f.pose='aim';f.poseT=.4;
+  var dx=Math.cos(G.aimAngle),dy=Math.sin(G.aimAngle);
+  flash(f.x+dx*52*S,f.y+dy*52*S,(130+60*power)*S);
+  burst(f.x+dx*52*S,f.y+dy*52*S,26,'#bfe4ff',190);
+  SFX.fire();tone(1800,500,.3,'sawtooth',.04);
+  say('fern','高速連發！',1.6);
+}
+/* 大招鈕與能量格顯示（狀態有變才寫 DOM） */
+var ultUISig='';
+function updateUltUI(){
+  var btn=document.getElementById('ultBtn');if(!btn)return;
+  var pips=document.getElementById('ultPips').children;
+  var inUlt=!!G&&G.state==='ultAim';
+  var ready=!!G&&G.ultReady&&!inUlt;
+  var canPress=ready&&(G.state==='aim'||G.state==='rally')&&!TUT.showing;
+  var sig=(G?G.energy:0)+'|'+ready+'|'+canPress+'|'+inUlt;
+  if(sig===ultUISig)return;ultUISig=sig;
+  btn.disabled=!(canPress||inUlt);
+  btn.className=inUlt?'cancel':(ready?'ready':'');
+  btn.innerHTML=inUlt?'取消':'高速<br>連發';
+  for(var i=0;i<3;i++)pips[i].className=(G&&i<G.energy)?'on':'';
+}
 function aimEndpoint(){
   var f=G.fern,dx=Math.cos(G.aimAngle),dy=Math.sin(G.aimAngle);
   var x=f.x+dx*46*S,y=f.y+dy*46*S,a=arena;
@@ -571,6 +649,17 @@ function onBlock(who,ball){
   var bob=Math.sin(G.time*2+(who==='fern'?0:1.6))*3.5*S;
   metalShards(ch.x+idx/id*62*S,ch.y+bob+idy/id*62*S,Math.atan2(ball.vy,ball.vx));
   SFX.block();
+  /* 費倫防禦成功累積能量：集滿 3 格獲得大招「高速連發」
+     （被打中不清能量，跨回合保留，發動後歸零重新累積） */
+  if(who==='fern'&&G.energy<3){
+    G.energy++;
+    if(G.energy>=3){G.ultReady=true;
+      flash(ch.x,ch.y,120*S);burst(ch.x,ch.y,22,'#a8dcff',170);
+      tone(880,1760,.3,'sine',.1);tone(1320,1980,.34,'triangle',.07);
+      if(!G.flags.ultReady){G.flags.ultReady=true;
+        say('frieren','魔力蓄滿了。費倫，讓我看看你的高速連發。');}}
+    else tone(660+G.energy*160,880+G.energy*160,.12,'sine',.06);
+  }
   if(who==='frieren'&&ball.bounces===0&&G.rally===1&&!G.flags.direct){
     G.flags.direct=true;say('frieren','直來直去的攻擊，是打不中我的。');}
   if(G.rally===3)say('frieren','嗯，魔力開始凝聚了。');
@@ -605,7 +694,7 @@ function onHit(who,ball){
   }else{
     if(ch.hp===0)say('frieren','今天就到這裡吧。回去之後，把剛才的路線再想一遍。',4);
     else if(ch.hp===1)say('frieren','還站得起來嗎？訓練還沒結束喔。');
-    else say('frieren',Math.random()<.5?'盾的方向錯了。再來一次。':'只看著光彈，是擋不住的。要看它之後的路線。');
+    else say('frieren',Math.random()<.5?'盾的方向錯了。再來一次。':'只看著光束，是擋不住的。要看它之後的路線。');
   }
 }
 function damageObstacle(o,ball){
@@ -711,7 +800,7 @@ function updateFrierenAI(dt){
   clampFrieren();
   if(Math.hypot(f.vx,f.vy)>10)f.face=dirIndex(f.vx,f.vy);
   /* shield reaction with delay */
-  var delay={5:.52,4:.45,3:.38,2:.3,1:.22}[f.hp];
+  var delay={5:.26,4:.225,3:.19,2:.15,1:.11}[f.hp]; /* 反應延遲減半 */
   var desired=null,best=1e9;
   G.balls.forEach(function(b){
     var bx=f.x-b.x,by=f.y-b.y,dist=Math.hypot(bx,by),m=Math.hypot(b.vx,b.vy)||1;
@@ -1041,25 +1130,26 @@ function drawObstacle(o){
   }
 }
 function drawBall(b){
-  var ang=Math.atan2(b.vy,b.vx);
-  /* 拖尾隨實際速度變長：拉越遠射越快，尾巴越長越像光束 */
-  var tail=Math.min(240*S,Math.max(46*S,Math.hypot(b.vx,b.vy)*.30));
-  var tx=b.x-Math.cos(ang)*tail,ty=b.y-Math.sin(ang)*tail;
-  var px=-Math.sin(ang),py=Math.cos(ang),w=b.r*1.15;
-  function taper(width,color){
-    var grad=ctx.createLinearGradient(tx,ty,b.x,b.y);
-    grad.addColorStop(0,'rgba(120,190,255,0)');grad.addColorStop(1,color);
-    ctx.fillStyle=grad;ctx.beginPath();
-    ctx.moveTo(tx,ty);ctx.lineTo(b.x+px*width,b.y+py*width);
-    ctx.lineTo(b.x-px*width,b.y-py*width);ctx.closePath();ctx.fill();}
-  taper(w*1.9,'rgba(110,185,255,.55)');
-  taper(w,'rgba(210,240,255,.95)');
-  ctx.save();ctx.translate(b.x,b.y);ctx.rotate(ang);
-  var g=ctx.createRadialGradient(0,0,1,0,0,b.r*2.6);
-  g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.35,'rgba(220,245,255,.95)');
+  /* 魔力光束：一小段短光束（白色核心＋藍色光暈），沿速度方向，
+     長度隨來回級數變長，取代圓球＋長尾；判定半徑不變 */
+  var ang=Math.atan2(b.vy,b.vx),dx=Math.cos(ang),dy=Math.sin(ang);
+  var len=(G.rally>=8?92:G.rally>=5?74:G.rally>=3?58:44)*S;
+  var hx=b.x+dx*b.r*.7,hy=b.y+dy*b.r*.7; /* 光束前端 */
+  var tx=hx-dx*len,ty=hy-dy*len;         /* 光束尾端，漸淡收尾 */
+  ctx.save();ctx.lineCap='round';
+  function beam(width,stops){
+    var g=ctx.createLinearGradient(tx,ty,hx,hy);
+    stops.forEach(function(s){g.addColorStop(s[0],s[1]);});
+    ctx.strokeStyle=g;ctx.lineWidth=width;
+    ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(hx,hy);ctx.stroke();}
+  beam(b.r*3.1,[[0,'rgba(90,165,255,0)'],[.45,'rgba(90,165,255,.28)'],[1,'rgba(130,200,255,.5)']]);
+  beam(b.r*1.9,[[0,'rgba(120,195,255,0)'],[.35,'rgba(120,195,255,.55)'],[1,'rgba(175,228,255,.95)']]);
+  beam(b.r*1.05,[[0,'rgba(255,255,255,0)'],[.3,'rgba(255,255,255,.85)'],[1,'#ffffff']]);
+  /* 前端亮點 */
+  var g=ctx.createRadialGradient(hx,hy,1,hx,hy,b.r*2.1);
+  g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(.4,'rgba(200,238,255,.55)');
   g.addColorStop(1,'rgba(120,190,255,0)');
-  ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(0,0,b.r*2.2,b.r*1.55,0,0,7);ctx.fill();
-  ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(0,0,b.r*1.25,b.r*.92,0,0,7);ctx.fill();
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(hx,hy,b.r*2.1,0,7);ctx.fill();
   ctx.restore();
 }
 /* 手繪愛心路徑：不用 ♥ 字元（iOS 會渲染成紅色 emoji、不吃填色，扣血看不出來） */
@@ -1104,7 +1194,7 @@ function drawHUD(){
   ctx.textAlign='right';ctx.fillText('費倫',a.x+a.w-2,25);
   hearts(a.x+a.w-140,26,G.fern.hp,G.fern.hpFlash);
   var stageTxt={5:'石柱',4:'轉向水晶',3:'欣梅爾銅像',2:'傳送魔法陣',1:'全力'}[G.frieren.hp];
-  var label=G.state==='rally'?('來回 '+G.rally+(G.rally>=8?' · 可摧毀障礙物':G.rally>=5?' · 分裂':G.rally>=3?' · 強化':'')):('回合 '+G.round+' · '+stageTxt);
+  var label=(G.state==='rally'||G.state==='ultAim')?('來回 '+G.rally+(G.rally>=8?' · 可摧毀障礙物':G.rally>=5?' · 分裂':G.rally>=3?' · 強化':'')):('回合 '+G.round+' · '+stageTxt);
   ctx.font='700 13px sans-serif';var lw=ctx.measureText(label).width+22;
   ctx.fillStyle='rgba(16,28,21,.72)';roundRect(ctx,W/2-lw/2,a.y+7,lw,24,12);ctx.fill();
   ctx.strokeStyle='rgba(168,220,255,.4)';ctx.lineWidth=1;roundRect(ctx,W/2-lw/2,a.y+7,lw,24,12);ctx.stroke();
@@ -1174,12 +1264,14 @@ function draw(){
   if(G.shake>0)ctx.translate((Math.random()-.5)*G.shake,(Math.random()-.5)*G.shake);
   var a=arena;
   ctx.save();roundRect(ctx,a.x,a.y,a.w,a.h,18);ctx.clip();
+  /* 大招瞄準中：場地壓暗，現有光束凍結 */
+  if(G.state==='ultAim'){ctx.fillStyle='rgba(12,18,38,.34)';ctx.fillRect(a.x,a.y,a.w,a.h);}
   /* obstacles under actors, portals first */
   G.obstacles.filter(function(o){return o.type==='portal';}).forEach(drawObstacle);
   G.obstacles.filter(function(o){return o.type!=='portal';})
     .sort(function(p,q){return p.y-q.y;}).forEach(drawObstacle);
   /* aim guide + magic circle（拉越遠：虛線越粗越亮、光球與魔法陣越大） */
-  if(G.state==='aim'&&G.aiming){
+  if((G.state==='aim'||G.state==='ultAim')&&G.aiming){
     var f=G.fern,dx=Math.cos(G.aimAngle),dy=Math.sin(G.aimAngle),end=aimEndpoint();
     var pw=G.aimPower;
     /* 路徑預告虛線 */
@@ -1229,6 +1321,19 @@ function draw(){
   ctx.restore(); /* unshake */
   drawHUD();
   drawHint();
+  drawUltBanner();
+}
+function drawUltBanner(){
+  if(!G||G.state!=='ultAim')return;
+  var text=G.aiming?'放開射出三道光束！':'高速連發 — 拉弓瞄準';
+  ctx.save();
+  ctx.font='700 17px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  var w=ctx.measureText(text).width+36,y=arena.y+52;
+  ctx.fillStyle='rgba(18,30,58,.85)';roundRect(ctx,W/2-w/2,y-16,w,32,16);ctx.fill();
+  ctx.strokeStyle='rgba(168,220,255,.75)';ctx.lineWidth=1.5;
+  roundRect(ctx,W/2-w/2,y-16,w,32,16);ctx.stroke();
+  ctx.fillStyle='#eaf6ff';ctx.fillText(text,W/2,y+1);
+  ctx.restore();ctx.textAlign='left';
 }
 
 /* ---------- input ----------
@@ -1242,7 +1347,7 @@ canvas.addEventListener('pointerdown',function(e){
   audio();canvas.setPointerCapture(e.pointerId);
   var p=pos(e);
   if(!inArena(p))return;
-  if(G.state==='aim'){
+  if(G.state==='aim'||G.state==='ultAim'){
     pointers[e.pointerId]={role:'aim',sx:p.x,sy:p.y};
     G.aiming=true;G.aimPower=0;G.powerTier=0;return;}
   if(G.state==='rally'){
@@ -1266,8 +1371,9 @@ canvas.addEventListener('pointermove',function(e){
 function endPointer(e){
   var pt=pointers[e.pointerId];if(!pt)return;delete pointers[e.pointerId];
   if(pt.role==='aim'){
-    /* 放開射出；拉距太小（力度 0）則取消發射 */
+    /* 放開射出；拉距太小（力度 0）則取消發射（大招瞄準中則留在瞄準狀態） */
     if(G.state==='aim'&&G.aimPower>0)fire(G.aimPower);
+    else if(G.state==='ultAim'&&G.aimPower>0)fireUlt(G.aimPower);
     else{G.aiming=false;G.aimPower=0;G.powerTier=0;}
   }
 }
@@ -1309,7 +1415,12 @@ window.addEventListener('keydown',function(e){
   var k=e.key.toLowerCase();
   var map={arrowup:'up',w:'up',arrowdown:'down',s:'down',arrowleft:'left',a:'left',arrowright:'right',d:'right'};
   if(map[k]){setShield(map[k]);e.preventDefault();}
-  if(k===' '&&G.state==='aim'){audio();fire(.6);e.preventDefault();}
+  if(k===' '){
+    if(G.state==='aim'){audio();fire(.6);}
+    else if(G.state==='rally'&&G.ultReady){audio();pressUlt();}
+    else if(G.state==='ultAim'){audio();fireUlt(.6);}
+    e.preventDefault();}
+  if(k==='escape'&&G.state==='ultAim')cancelUlt();
 });
 
 /* ---------- screens ---------- */
@@ -1356,6 +1467,9 @@ document.getElementById('againBtn').addEventListener('click',function(){
 document.getElementById('restartBtn').addEventListener('click',function(){
   audio();setMusicMode('game');hideTutorial();document.getElementById('endScreen').hidden=true;
   document.getElementById('startScreen').hidden=true;newGame();});
+document.getElementById('ultBtn').addEventListener('click',function(){
+  audio();
+  if(G&&G.state==='ultAim')cancelUlt();else pressUlt();});
 document.getElementById('soundBtn').addEventListener('click',function(){
   muted=!muted;this.textContent=muted?'✕':'♪';
   if(!muted)audio();
@@ -1375,6 +1489,7 @@ function loop(now){
     if(G&&document.getElementById('startScreen').hidden)update(dt);
     else if(G)G.time+=dt;
   }
+  updateUltUI();
   draw();
   requestAnimationFrame(loop);
 }
