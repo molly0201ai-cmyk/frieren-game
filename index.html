@@ -792,6 +792,21 @@ function shieldCovers(shield,dx,dy){
 var DIR_TABLE=[2,3,4,5,6,7,0,1];
 function dirIndex(vx,vy){var deg=Math.atan2(vy,vx)*180/Math.PI;
   var oct=Math.floor(((deg+202.5)%360)/45);return DIR_TABLE[oct];}
+/* 方向編號：0下 1左下 2左 3左上 4上 5右上 6右 7右下；DIR_ANG 為各方向中心角 */
+var DIR_ANG=[90,135,180,-135,-90,-45,0,45];
+/* 方向判定遲滯：移動方向越過扇區界線再多 9° 才換圖，
+   在界線附近徘徊時不來回跳圖（翻面感來源之一） */
+function setFace(ch,vx,vy){
+  var deg=Math.atan2(vy,vx)*180/Math.PI;
+  var diff=((deg-DIR_ANG[ch.face]+540)%360)-180;
+  if(Math.abs(diff)>31.5)ch.face=dirIndex(vx,vy);}
+/* 避開正側面：純左右移動不用正側面圖（2/6），改用朝對手半場的 3/4 圖，
+   身體只微轉不完全側身——費倫朝上半場用左上/右上（3/5），
+   芙莉蓮（與複製體）朝下半場用左下/右下（1/7）；前後與斜向照舊 */
+function dispDir(who,face){
+  if(face===2)return who==='fern'?3:1;
+  if(face===6)return who==='fern'?5:7;
+  return face;}
 function ballSpeed(){return arena.h*.60*(G.speedMul||1)*(1+Math.min(.95,G.rally*.065));}
 
 /* ============================================================
@@ -1457,7 +1472,7 @@ function updateFrierenGuardAI(dt){
     f.vx=dx/d*speed;f.vy=dy/d*speed;f.x+=dx/d*step;f.y+=dy/d*step;}
   else{f.vx*=.8;f.vy*=.8;}
   clampFrieren();
-  if(Math.hypot(f.vx,f.vy)>10)f.face=dirIndex(f.vx,f.vy);
+  if(Math.hypot(f.vx,f.vy)>10)setFace(f,f.vx,f.vy);
   /* 自動防禦不需轉盾；盾方向僅供姿勢參考，朝最近的光束 */
   var nb=null,nd=1e9;
   G.balls.forEach(function(b){var dd=Math.hypot(b.x-f.x,b.y-f.y);
@@ -1489,7 +1504,7 @@ function updateFrierenAI(dt){
   if(d>6){f.vx=dx/d*speed;f.vy=dy/d*speed;f.x+=f.vx*dt;f.y+=f.vy*dt;}
   else{f.vx*=.8;f.vy*=.8;}
   clampFrieren();
-  if(Math.hypot(f.vx,f.vy)>10)f.face=dirIndex(f.vx,f.vy);
+  if(Math.hypot(f.vx,f.vy)>10)setFace(f,f.vx,f.vy);
   /* shield reaction with delay */
   var delay=(G.replica?.08:{5:.26,4:.225,3:.19,2:.15,1:.11}[f.hp])*((G.distractT>0&&!G.replica)?2:1); /* 反應延遲減半；複製體 0.08 秒且不分心；本體分心瞄寶箱怪時加倍 */
   var desired=null,best=1e9;
@@ -1821,6 +1836,7 @@ function drawShieldFront(sh){
 }
 function charSprite(who){
   var ch=who==='fern'?G.fern:G.frieren;
+  charVis(ch).dirShown=false; /* 本幀是否顯示方向圖（轉向交叉淡入只用在方向圖之間） */
   var pre=(who==='frieren'&&G.replica)?'replica':who; /* 1 血換複製體精靈圖 */
   if(ch.pose==='hit')return IMG[pre+'-hit'];
   if(G.state==='pause'&&G.hitWho!==who){
@@ -1833,7 +1849,8 @@ function charSprite(who){
   if(ch.pose==='aim')return IMG['fern-aim'];
   if(ch.pose==='defense')return IMG[pre+'-defense'];
   var moving=who==='fern'?G.fern.moveT>0:Math.hypot(ch.vx,ch.vy)>12;
-  if(moving)return IMG[pre+'-dir'+ch.face];
+  if(moving){var v=charVis(ch);v.dirShown=true;
+    return IMG[pre+'-dir'+(v.disp==null?dispDir(who,ch.face):v.disp)];}
   if(who==='frieren'&&ch.hp===1&&G.state==='rally')return IMG[pre+'-serious'];
   return IMG[pre+'-idle'];
 }
@@ -1873,7 +1890,9 @@ function introRealPos(){
      驅動彈簧：lean 朝移動方向微傾、pitch 縱向移動的俯仰縮放、
      lag 整圖剪切模擬頭髮衣擺延遲；彈簧略欠阻尼，加減速與急停
      會自然過衝回擺（慣性），不是等速硬切。
-   - 8 方向轉向瞬間觸發短暫橫向壓縮（像轉身經過側面），掩蓋跳格。
+   - 轉向過渡 0.22 秒：舊圖橫向壓縮到近一線並淡出、新圖展開淡入，
+     方向判定加 9° 遲滯不來回跳；純左右移動避開正側面圖，
+     改用朝對手半場的 3/4 圖（dispDir），消除左右翻面感。
    - 基礎 bob 公式與防禦法陣中心同步、保持不變；移動時另加小幅
      高頻浮動，影子隨浮空高度縮放變淡並依左上光源往右下偏移。
    防禦法陣（造型／判定／閃現）不在此模組範圍，未更動。
@@ -1881,7 +1900,8 @@ function introRealPos(){
 function visClamp(x){return Math.max(-1,Math.min(1,x));}
 function charVis(ch){
   if(!ch.vis)ch.vis={px:ch.x,py:ch.y,svx:0,svy:0,lean:0,leanV:0,
-    pitch:0,pitchV:0,lag:0,lagV:0,turnT:9,face:ch.face,amp:0};
+    pitch:0,pitchV:0,lag:0,lagV:0,turnT:9,disp:null,prevDisp:null,
+    dirShown:false,amp:0};
   return ch.vis;
 }
 function visSpring(v,key,vkey,target,dt){
@@ -1890,15 +1910,20 @@ function visSpring(v,key,vkey,target,dt){
 }
 function updateCharVis(ch,dt){
   var v=charVis(ch),dx=ch.x-v.px,dy=ch.y-v.py;
+  var who=ch===G.fern?'fern':'frieren';
   v.px=ch.x;v.py=ch.y;
   if(Math.hypot(dx,dy)>90*S){ /* 回合重置等瞬移：視覺狀態歸零，不產生假速度 */
     v.svx=0;v.svy=0;v.lean=0;v.leanV=0;v.pitch=0;v.pitchV=0;
-    v.lag=0;v.lagV=0;v.face=ch.face;v.turnT=9;v.amp=0;return;}
+    v.lag=0;v.lagV=0;v.disp=dispDir(who,ch.face);v.prevDisp=null;
+    v.turnT=9;v.amp=0;return;}
   var ivx=dt>0?dx/dt:0,ivy=dt>0?dy/dt:0,im=Math.hypot(ivx,ivy),cap=1100*S;
   if(im>cap){ivx*=cap/im;ivy*=cap/im;}
   var k=Math.min(1,dt*9);
   v.svx+=(ivx-v.svx)*k;v.svy+=(ivy-v.svy)*k;
-  if(ch.face!==v.face){v.face=ch.face;v.turnT=0;} /* 轉向過渡觸發 */
+  /* 顯示方向（已避開正側面）改變才觸發轉向過渡，並記下舊圖供交叉淡入 */
+  var dd=dispDir(who,ch.face);
+  if(v.disp==null)v.disp=dd;
+  else if(dd!==v.disp){v.prevDisp=v.disp;v.disp=dd;v.turnT=0;}
   v.turnT+=dt;
   visSpring(v,'lean','leanV',visClamp(v.svx/(240*S))*.13,dt);
   visSpring(v,'pitch','pitchV',visClamp(v.svy/(260*S)),dt);
@@ -1906,23 +1931,34 @@ function updateCharVis(ch,dt){
   var moving=Math.hypot(v.svx,v.svy)>26*S?1:0;
   v.amp+=(moving-v.amp)*Math.min(1,dt*5); /* 移動浮動強度平滑進出 */
 }
-/* 人物精靈：以腳下為支點套用傾斜／剪切／縮放，腳不滑動、上身擺動 */
-function drawCharSprite(im,cx,cy,h,v,lift,alpha,isReplica){
+/* 人物精靈：以腳下為支點套用傾斜／剪切／縮放，腳不滑動、上身擺動。
+   轉向過渡（0.22 秒）：舊圖橫向壓縮到近乎一線同時淡出、
+   新圖由一線展開同時淡入，像真的轉身經過側面，不再瞬間翻面；
+   無舊圖可淡（姿勢切換等）時只做輕微壓縮 */
+function drawCharSprite(im,cx,cy,h,v,lift,alpha,isReplica,prevIm){
   if(!im||!im.complete||!im.naturalWidth||alpha<=0)return;
   var w=h*im.naturalWidth/im.naturalHeight;
-  var turn=REDUCED?0:Math.sin(Math.PI*Math.min(1,v.turnT/.15));
+  var p=REDUCED?1:Math.min(1,v.turnT/.22);
+  var fading=!!(prevIm&&prevIm.complete&&prevIm.naturalWidth&&p<1);
+  var turn=REDUCED?0:Math.sin(Math.PI*p);
   var breathe=REDUCED?1:1+.018*lift; /* 浮高時略放大（近） */
-  var sx=(1-.17*turn-(REDUCED?0:v.pitch*.018))*breathe;
+  var sx=(1-(fading?.8:.17)*turn-(REDUCED?0:v.pitch*.018))*breathe;
   var sy=(1+.045*turn+(REDUCED?0:v.pitch*.035))*breathe;
   if(isReplica){ /* 複製體液態微晃保留 */
     var wob=1+.018*Math.sin(G.time*3.1);sx*=wob;sy*=1-(wob-1)*.7;}
-  ctx.save();ctx.globalAlpha=alpha;
+  ctx.save();
   if(isReplica){ /* 紫色魔力光暈 */
     ctx.shadowColor='rgba(150,100,255,.85)';
     ctx.shadowBlur=(G.stealthT>0?26:16)*S*(.85+.3*Math.sin(G.time*2.6));}
   ctx.translate(cx,cy+h*.44); /* 支點在腳下 */
   if(!REDUCED){ctx.rotate(v.lean);ctx.transform(1,0,v.lag,1,0,0);}
   ctx.scale(sx,sy);
+  if(fading){ /* 舊圖淡出、新圖淡入，兩者在近一線處交接 */
+    var pw=h*prevIm.naturalWidth/prevIm.naturalHeight;
+    ctx.globalAlpha=alpha*(1-p);
+    ctx.drawImage(prevIm,-pw/2,-h*.94,pw,h);
+    ctx.globalAlpha=alpha*p;
+  }else ctx.globalAlpha=alpha;
   ctx.drawImage(im,-w/2,-h*.94,w,h);
   ctx.restore();
 }
@@ -2006,8 +2042,11 @@ function drawChar(who){
   /* 魔力探知假動作期間不畫盾（方向看不見，判定照常） */
   var shield=(isReplica&&G.stealthT>0)?null:prepareShield(ch,who);
   drawShieldBack(shield); /* 虛線球體在角色身後 */
-  drawCharSprite(charSprite(who),ch.x,ch.y+bob,h,v,lift,
-    isReplica?replicaAlpha():1,isReplica);
+  var spr=charSprite(who),prevIm=null;
+  if(v.dirShown&&v.prevDisp!=null&&!REDUCED&&v.turnT<.22)
+    prevIm=IMG[(isReplica?'replica':who)+'-dir'+v.prevDisp];
+  drawCharSprite(spr,ch.x,ch.y+bob,h,v,lift,
+    isReplica?replicaAlpha():1,isReplica,prevIm);
   if(who==='fern')drawShieldHint(ch);
   drawShieldFront(shield); /* 顯色接觸面在角色身前 */
 }
@@ -2541,7 +2580,7 @@ function updateAim(p,pt){
 function moveFern(dx,dy){
   if(Math.abs(dx)+Math.abs(dy)<.5)return;
   G.fern.x+=dx*1.35;G.fern.y+=dy*1.35;clampFern();
-  G.fern.face=dirIndex(dx,dy);G.fern.moveT=.28;
+  setFace(G.fern,dx,dy);G.fern.moveT=.28;
 }
 window.addEventListener('keydown',function(e){
   if(!G||TUT.showing)return;
