@@ -152,23 +152,16 @@
     font-size:11px;letter-spacing:.08em;color:rgba(234,244,255,.92);
     background:rgba(10,16,24,.55);border:1px solid rgba(200,220,255,.3);
     border-radius:999px;padding:3px 9px}
-  /* 版號：首頁副標下方明顯徽章；遊戲中左下角小字（方便確認修改是否生效） */
-  .version-badge{margin:12px 0 0;padding:5px 16px;border-radius:999px;
+  /* 版號：只在首頁、開始遊戲按鈕下方（遊戲中不顯示） */
+  .version-badge{margin:-4px 0 0;padding:5px 16px;border-radius:999px;
     background:rgba(18,16,38,.62);border:1px solid rgba(168,220,255,.55);
     color:#d8efff;font-size:15px;font-weight:700;letter-spacing:.14em;
     text-shadow:0 1px 6px rgba(10,40,80,.8);backdrop-filter:blur(3px)}
-  #versionTag{position:fixed;left:10px;z-index:6;pointer-events:none;
-    bottom:calc(56px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
-    font-size:11px;letter-spacing:.08em;color:rgba(234,244,255,.85);
-    background:rgba(10,16,24,.45);border:1px solid rgba(200,220,255,.25);
-    border-radius:999px;padding:3px 9px}
-  #versionTag[hidden]{display:none}
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 <div id="loadStatus">圖 0/39</div>
-<div id="versionTag" hidden>版號 <span class="game-version"></span></div>
 <div class="topbtns">
   <button id="soundBtn" aria-label="音樂與音效開關">♪</button>
   <button id="restartBtn" aria-label="回到主畫面">↻</button>
@@ -183,7 +176,6 @@
   <div class="opening-ui">
     <h1>普通攻擊魔法強化訓練</h1>
     <p class="subtitle">— 防禦才是最好的攻擊 —</p>
-    <p class="version-badge">版號 <span class="game-version"></span></p>
     <div class="opening-controls">
       <div class="mode-toggle">
         <span class="mode-label active" id="modeAttackLabel">攻擊練習</span>
@@ -198,6 +190,7 @@
         <span class="switch" aria-hidden="true"></span>
       </label>
       <button class="bigbtn" id="startBtn" disabled>載入中…</button>
+      <p class="version-badge">版號 <span class="game-version"></span></p>
     </div>
   </div>
 </div>
@@ -254,8 +247,8 @@
 var canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
 var W=0,H=0,DPR=1,arena=null,S=1,bgCanvas=null,lastBgKind=null;
 var HUD=56;
-/* 遊戲版號：首頁徽章與遊戲中角落小字共用此一來源，之後每次修改遞增尾數 */
-var GAME_VERSION='v20270101-17';
+/* 遊戲版號：只顯示在首頁開始遊戲按鈕下方，之後每次修改遞增尾數 */
+var GAME_VERSION='v20270102-1';
 Array.prototype.forEach.call(document.querySelectorAll('.game-version'),
   function(el){el.textContent=GAME_VERSION;});
 
@@ -2272,50 +2265,13 @@ function drawTargets(){
 }
 /* 岩石／石塊：高畫質精靈圖（使用者確認版素材切圖去背內嵌），
    種子決定左右翻面增加變化；裂痕狀態疊裂紋、碎裂後只剩低矮碎石堆 */
-/* 物件地面線：精靈圖底部錨定在此，接觸影與底部同高，不浮空 */
+/* 物件地面線：精靈圖底部錨定在此、直接貼底圖（不畫地面陰影） */
 function obstacleGroundY(o){
   if(o.type==='rock'||o.type==='stone')return o.y+o.r*1.12;
   if(o.type==='pillar')return o.y+32*S;
   if(o.type==='brokenPillar')return o.y+22*S;
   if(o.type==='mimic')return o.y+34*S;
   return o.y+30*S;
-}
-/* 底部前緣的碎土／草根／石屑，壓住精靈圖下緣，讀起來是埋進地面 */
-function drawBaseLip(o,groundY){
-  if(o.type==='portal'||o.state>=2)return;
-  var halfW=o.type==='pillar'?30*S:o.type==='mimic'?32*S:o.r*1.32;
-  var temple=lastBgKind==='temple';
-  /* 底座環境遮蔽：貼著底座一圈的接觸暗帶，壓住精靈圖下緣，
-     讀起來是坐在地面上、與烘焙底圖同光影（光源左上，暗帶偏右下） */
-  ctx.save();ctx.translate(o.x+2*S,groundY+1*S);ctx.scale(1,.17);
-  var cg=ctx.createRadialGradient(0,0,1,0,0,halfW*1.12);
-  cg.addColorStop(0,'rgba(14,22,16,.42)');
-  cg.addColorStop(.72,'rgba(14,22,16,.22)');
-  cg.addColorStop(1,'rgba(14,22,16,0)');
-  ctx.fillStyle=cg;ctx.beginPath();ctx.arc(0,0,halfW*1.12,0,7);ctx.fill();
-  ctx.restore();
-  /* 碎土／石屑底座：前緣與兩側散布，左上受光、右下壓影，
-     草地混草根包覆、神殿混苔蘚石屑，把物件「埋」進地面 */
-  for(var i=0;i<11;i++){
-    var fx=-1+i/5,px=o.x+fx*halfW*.88+Math.sin(o.seed*7+i*2.3)*3*S;
-    var pr=(1.8+1.9*Math.abs(Math.sin(o.seed+i*1.9)))*S;
-    var py=groundY-(0.5+2.0*Math.abs(Math.sin(o.seed*3+i*2.7)))*S
-      +(Math.abs(fx)>.8?1.2*S:0);
-    ctx.fillStyle=temple?'rgba(96,106,94,.6)':'rgba(62,46,30,.55)';
-    ctx.beginPath();ctx.ellipse(px+pr*.3,py+pr*.35,pr*1.55,pr*.6,0,0,7);ctx.fill();
-    ctx.fillStyle=temple?'rgba(188,198,180,.30)':'rgba(158,124,84,.26)';
-    ctx.beginPath();ctx.ellipse(px-pr*.35,py-pr*.3,pr*.85,pr*.36,0,0,7);ctx.fill();
-    if(temple&&i%3===0){ /* 苔蘚點 */
-      ctx.fillStyle='rgba(96,138,74,.5)';
-      ctx.beginPath();ctx.ellipse(px+pr*.5,py+pr*.1,pr*.7,pr*.3,0,0,7);ctx.fill();}
-    if(!temple&&i%2===0){ /* 草根包覆：兩側草葉更高，貼著底座往上爬 */
-      var gh=(Math.abs(fx)>.7?13:8.5)*S;
-      ctx.strokeStyle='rgba(72,118,52,.8)';ctx.lineWidth=1.3*S;ctx.lineCap='round';
-      for(var b=-1;b<=1;b++){ctx.beginPath();
-        ctx.moveTo(px+b*1.6*S,groundY);
-        ctx.quadraticCurveTo(px+(b*2.4+fx*2)*S,groundY-gh*.6,
-          px+(b*3.4+fx*4)*S,groundY-gh*(0.8+0.2*Math.abs(Math.sin(o.seed+i+b))));
-        ctx.stroke();}}}
 }
 function drawRock(o){
   if(o.state===2){ /* 碎裂：碎石堆貼地 */
@@ -2381,20 +2337,17 @@ function drawObstacle(o){
   var rp=Math.max(0,Math.min(1,(G.stageT-(o.born||0))/.55));
   var re=springOut(rp);
   var groundY=obstacleGroundY(o);
-  /* 寶箱怪移動跳躍瞬間可離地：影子留在地面並縮小變淡；其餘狀態全程貼地 */
-  var hopAmt=0;
-  if(o.type==='mimic'&&o.mode==='moving'&&!REDUCED)
-    hopAmt=Math.pow(Math.abs(Math.sin(G.time*9+o.phase)),1.35)*8*S;
-  var shadowK=(.55+.45*rp)*(1-hopAmt/(46*S));
-  /* 接觸影比照示意圖：橢圓柔邊、寬於底座、偏右下（光源左上，與底圖一致），
-     中央最暗向外漸淡，物件底部與影子相接不浮空 */
-  ctx.save();ctx.translate(o.x+4*S,groundY+3*S);ctx.scale(1,.30);
-  var sg=ctx.createRadialGradient(0,0,1,0,0,o.r*1.62*shadowK);
-  sg.addColorStop(0,'rgba(14,22,16,'+(.55*(1-hopAmt/(30*S)))+')');
-  sg.addColorStop(.55,'rgba(18,28,20,.36)');
-  sg.addColorStop(1,'rgba(18,28,20,0)');
-  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(0,0,o.r*1.62*shadowK,0,7);ctx.fill();
-  ctx.restore();
+  /* 可破壞物件（岩塊／柱子／寶箱）不畫地面陰影：底座直接貼底圖，
+     不加接觸影／環境影，避免讀成浮空。傳送陣是懸浮魔法，保留其地面影。 */
+  if(o.type==='portal'){
+    var shadowK=.55+.45*rp;
+    ctx.save();ctx.translate(o.x+4*S,groundY+3*S);ctx.scale(1,.30);
+    var sg=ctx.createRadialGradient(0,0,1,0,0,o.r*1.62*shadowK);
+    sg.addColorStop(0,'rgba(14,22,16,.55)');
+    sg.addColorStop(.55,'rgba(18,28,20,.36)');
+    sg.addColorStop(1,'rgba(18,28,20,0)');
+    ctx.fillStyle=sg;ctx.beginPath();ctx.arc(0,0,o.r*1.62*shadowK,0,7);ctx.fill();
+    ctx.restore();}
   if(rp<1){ /* 進場落地的地面塵圈 */
     ctx.save();ctx.globalAlpha=(1-rp)*.4;
     ctx.strokeStyle='rgba(235,240,215,.8)';ctx.lineWidth=2*S;
@@ -2464,7 +2417,7 @@ function drawObstacle(o){
       ctx.beginPath();ctx.arc(o.x,o.y,vr2,va,va+1.85);ctx.stroke();}
     ctx.restore();
   }
-  if(hopAmt<=0)drawBaseLip(o,groundY);
+  /* 底座直接貼底圖：不再疊環境遮蔽暗帶／碎土前緣（會讀成地面陰影） */
   ctx.restore(); /* 進場 transform */
 }
 /* 魔力球：小顆藍色光球，碰到收集（集 5 顆大招） */
@@ -3067,7 +3020,6 @@ document.getElementById('startBtn').addEventListener('click',function(){
   TUT.enabled=document.getElementById('tutToggle').checked;
   TUT.attackShown=false;TUT.defenseShown=(MODE==='guard');
   document.getElementById('loadStatus').style.display='none'; /* 「圖 n/N」只在首頁顯示 */
-  document.getElementById('versionTag').hidden=false;
   document.getElementById('startScreen').hidden=true;newGame();
   if(TUT.enabled)showTutorial('attack');});
 document.getElementById('againBtn').addEventListener('click',function(){
@@ -3077,7 +3029,6 @@ document.getElementById('restartBtn').addEventListener('click',function(){
   audio();setMusicMode('title');hideTutorial();
   document.getElementById('endScreen').hidden=true;
   document.getElementById('startScreen').hidden=false;
-  document.getElementById('versionTag').hidden=true;
   var ls=document.getElementById('loadStatus');
   ls.style.display='';ls.textContent=loadStatusText(); /* 圖檢測只在首頁顯示，回首頁重新顯示 */
   pointers={};
