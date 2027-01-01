@@ -152,11 +152,23 @@
     font-size:11px;letter-spacing:.08em;color:rgba(234,244,255,.92);
     background:rgba(10,16,24,.55);border:1px solid rgba(200,220,255,.3);
     border-radius:999px;padding:3px 9px}
+  /* 版號：首頁副標下方明顯徽章；遊戲中左下角小字（方便確認修改是否生效） */
+  .version-badge{margin:12px 0 0;padding:5px 16px;border-radius:999px;
+    background:rgba(18,16,38,.62);border:1px solid rgba(168,220,255,.55);
+    color:#d8efff;font-size:15px;font-weight:700;letter-spacing:.14em;
+    text-shadow:0 1px 6px rgba(10,40,80,.8);backdrop-filter:blur(3px)}
+  #versionTag{position:fixed;left:10px;z-index:6;pointer-events:none;
+    bottom:calc(56px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    font-size:11px;letter-spacing:.08em;color:rgba(234,244,255,.85);
+    background:rgba(10,16,24,.45);border:1px solid rgba(200,220,255,.25);
+    border-radius:999px;padding:3px 9px}
+  #versionTag[hidden]{display:none}
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 <div id="loadStatus">圖 0/35</div>
+<div id="versionTag" hidden>版號 <span class="game-version"></span></div>
 <div class="topbtns">
   <button id="soundBtn" aria-label="音樂與音效開關">♪</button>
   <button id="restartBtn" aria-label="回到主畫面">↻</button>
@@ -171,6 +183,7 @@
   <div class="opening-ui">
     <h1>普通攻擊魔法強化訓練</h1>
     <p class="subtitle">— 防禦才是最好的攻擊 —</p>
+    <p class="version-badge">版號 <span class="game-version"></span></p>
     <div class="opening-controls">
       <div class="mode-toggle">
         <span class="mode-label active" id="modeAttackLabel">攻擊練習</span>
@@ -241,6 +254,10 @@
 var canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
 var W=0,H=0,DPR=1,arena=null,S=1,bgCanvas=null,lastBgKind=null;
 var HUD=56;
+/* 遊戲版號：首頁徽章與遊戲中角落小字共用此一來源，之後每次修改遞增尾數 */
+var GAME_VERSION='v20270101-16';
+Array.prototype.forEach.call(document.querySelectorAll('.game-version'),
+  function(el){el.textContent=GAME_VERSION;});
 
 /* ---------- assets ---------- */
 var IMG_NAMES=['fern-aim','fern-defense','fern-hit','fern-happy',
@@ -734,17 +751,18 @@ function seededRand(seed){return function(){seed=(seed*1103515245+12345)%2147483
 var CUT=(function(){
   var rnd=seededRand(20270102),pts=[],embers=[],debris=[],cracks=[],tufts=[],fissures=[],sparks=[],i;
   var off=0;
-  for(i=0;i<=80;i++){off=Math.max(-2.2,Math.min(2.2,off+(rnd()-.5)*1.5));
-    pts.push({fx:i/80,off:off,half:1.7+rnd()*1.5+(rnd()<.12?1.1:0)});}
-  for(i=0;i<26;i++)embers.push({fx:rnd(),off:(rnd()-.5)*7,r:.5+rnd()*1.0,ph:rnd()*6.28});
-  for(i=0;i<34;i++)debris.push({fx:rnd(),side:rnd()<.5?-1:1,dist:4.5+rnd()*5.5,
-    r:.6+rnd()*1.5,rot:rnd()*6.28,tone:rnd()});
+  /* 焦黑帶寬度比照示意圖：約場地高 2.5%（half 5.2–9.6），不規則上下緣 */
+  for(i=0;i<=80;i++){off=Math.max(-3,Math.min(3,off+(rnd()-.5)*2));
+    pts.push({fx:i/80,off:off,half:5.2+rnd()*2.6+(rnd()<.14?1.8:0)});}
+  for(i=0;i<34;i++)embers.push({fx:rnd(),off:(rnd()-.5)*13,r:.5+rnd()*1.2,ph:rnd()*6.28});
+  for(i=0;i<44;i++)debris.push({fx:rnd(),side:rnd()<.5?-1:1,dist:7+rnd()*8,
+    r:.8+rnd()*1.8,rot:rnd()*6.28,tone:rnd()});
   for(i=0;i<10;i++)cracks.push({fx:.02+rnd()*.96,side:rnd()<.5?-1:1,
-    len:5+rnd()*7,bend:(rnd()-.5)*16,br:rnd()});
-  for(i=0;i<26;i++)tufts.push({fx:rnd(),side:rnd()<.5?-1:1,dist:4+rnd()*5,
-    h:2.2+rnd()*3,lean:(rnd()-.5)*5,tone:rnd()});
-  for(i=0;i<12;i++)fissures.push({fx:rnd(),off:(rnd()-.5)*4,len:9+rnd()*20,ph:rnd()*6.28});
-  for(i=0;i<10;i++)sparks.push({fx:rnd(),off:(rnd()-.5)*5,ph:rnd(),sp:.12+rnd()*.16,drift:(rnd()-.5)*8});
+    len:6+rnd()*9,bend:(rnd()-.5)*16,br:rnd()});
+  for(i=0;i<30;i++)tufts.push({fx:rnd(),side:rnd()<.5?-1:1,dist:7.5+rnd()*6.5,
+    h:2.6+rnd()*3.4,lean:(rnd()-.5)*5,tone:rnd()});
+  for(i=0;i<14;i++)fissures.push({fx:rnd(),off:(rnd()-.5)*9,len:9+rnd()*20,ph:rnd()*6.28});
+  for(i=0;i<10;i++)sparks.push({fx:rnd(),off:(rnd()-.5)*10,ph:rnd(),sp:.12+rnd()*.16,drift:(rnd()-.5)*8});
   return{pts:pts,embers:embers,debris:debris,cracks:cracks,tufts:tufts,
     fissures:fissures,sparks:sparks};
 })();
@@ -759,7 +777,7 @@ function drawCenterCutStatic(c,kind){
   var a=arena,cy=a.y+a.h/2,i,pt,temple=kind==='temple';
   c.save();c.lineJoin='round';c.lineCap='round';
   /* 焦痕暈染：寬幅柔邊的燒灼帶，向外漸淡（烘進背景，不逐幀運算） */
-  [[13,'rgba(38,26,18,.10)'],[9,'rgba(34,22,16,.16)']]
+  [[30,'rgba(38,26,18,.10)'],[21,'rgba(34,22,16,.17)']]
   .forEach(function(cfg){cutPath(c,cy,0);
     c.strokeStyle=cfg[1];c.lineWidth=cfg[0]*S;c.stroke();});
   /* 裂口溝槽本體：不規則上下緣，中央最深 */
@@ -770,7 +788,7 @@ function drawCenterCutStatic(c,kind){
   for(i=CUT.pts.length-1;i>=0;i--){pt=CUT.pts[i];
     c.lineTo(a.x+pt.fx*a.w,cy+(pt.off+pt.half)*S);}
   c.closePath();
-  var g=c.createLinearGradient(0,cy-6*S,0,cy+6*S);
+  var g=c.createLinearGradient(0,cy-10*S,0,cy+10*S);
   g.addColorStop(0,temple?'rgba(58,52,46,.94)':'rgba(54,38,26,.94)');
   g.addColorStop(.32,'rgba(24,17,13,.98)');
   g.addColorStop(.5,'rgba(8,6,6,1)');
@@ -778,8 +796,8 @@ function drawCenterCutStatic(c,kind){
   g.addColorStop(1,temple?'rgba(58,52,46,.94)':'rgba(54,38,26,.94)');
   c.fillStyle=g;c.fill();
   /* 溝槽內壁高光／陰影：上緣受光、下緣壓暗，做出切開的深度 */
-  cutPath(c,cy,-.85);c.strokeStyle='rgba(255,205,160,.22)';c.lineWidth=1.1*S;c.stroke();
-  cutPath(c,cy,.85);c.strokeStyle='rgba(0,0,0,.4)';c.lineWidth=1.4*S;c.stroke();
+  cutPath(c,cy,-.85);c.strokeStyle='rgba(255,205,160,.22)';c.lineWidth=1.4*S;c.stroke();
+  cutPath(c,cy,.85);c.strokeStyle='rgba(0,0,0,.4)';c.lineWidth=1.8*S;c.stroke();
   /* 溝底餘燼裂紋：橙色細紋在焦黑深處發亮 */
   CUT.fissures.forEach(function(f){
     var x=a.x+f.fx*a.w,y=cy+f.off*S;
@@ -791,9 +809,9 @@ function drawCenterCutStatic(c,kind){
     c.beginPath();c.moveTo(x+f.len*.2*S,y);c.lineTo(x+f.len*.62*S,y+(f.off*.25)*S);c.stroke();});
   /* 向兩側延伸的分支裂紋：主裂＋分岔，旁邊襯一線受光邊 */
   CUT.cracks.forEach(function(cr){
-    var bx=a.x+cr.fx*a.w,by=cy+cr.side*4*S;
-    var mx=bx+cr.bend*.5*S,my=cy+cr.side*(4+cr.len*.55)*S;
-    var ex=bx+cr.bend*S,ey=cy+cr.side*(4+cr.len)*S;
+    var bx=a.x+cr.fx*a.w,by=cy+cr.side*7.5*S;
+    var mx=bx+cr.bend*.5*S,my=cy+cr.side*(7.5+cr.len*.55)*S;
+    var ex=bx+cr.bend*S,ey=cy+cr.side*(7.5+cr.len)*S;
     c.strokeStyle='rgba(255,240,215,.10)';c.lineWidth=1.1*S;
     c.beginPath();c.moveTo(bx+1.2*S,by+cr.side*1.2*S);
     c.lineTo(mx+1.2*S,my+cr.side*1.2*S);c.lineTo(ex+1.2*S,ey+cr.side*1.2*S);c.stroke();
@@ -831,7 +849,7 @@ function drawCenterCutStatic(c,kind){
   }else{ /* 草地：切口邊燒焦的草叢，越靠近切口越黑 */
     CUT.tufts.forEach(function(t){
       var x=a.x+t.fx*a.w,y=cy+t.side*t.dist*S;
-      var burnt=Math.max(0,1-(t.dist-4)/9);
+      var burnt=Math.max(0,1-(t.dist-7.5)/10);
       c.strokeStyle=burnt>.55?'rgba(34,24,16,.9)'
         :burnt>.25?'rgba(86,66,34,.85)':'rgba(74,112,52,.8)';
       c.lineWidth=1.3*S;
@@ -855,16 +873,16 @@ function drawCenterCutGlow(){
   var a=arena,cy=a.y+a.h/2;
   var pulse=REDUCED?.75:.72+.28*Math.sin(G.time*2.2);
   ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineJoin='round';ctx.lineCap='round';
-  [[5*S,'rgba(70,150,255,'+(.13*pulse)+')'],
-   [2.6*S,'rgba(130,205,255,'+(.38*pulse)+')'],
-   [1.4*S,'rgba(242,252,255,'+(.9*pulse)+')']].forEach(function(cfg){
+  [[7*S,'rgba(70,150,255,'+(.13*pulse)+')'],
+   [3.4*S,'rgba(130,205,255,'+(.38*pulse)+')'],
+   [1.8*S,'rgba(242,252,255,'+(.9*pulse)+')']].forEach(function(cfg){
     ctx.strokeStyle=cfg[1];ctx.lineWidth=cfg[0];
     cutPath(ctx,cy,0);ctx.stroke();});
   /* 藍白光線沿細焦痕緩緩流動（低調，不搶場地） */
   if(!REDUCED){
     ctx.setLineDash([46*S,110*S]);
     ctx.lineDashOffset=-G.time*80*S;
-    ctx.strokeStyle='rgba(215,245,255,.34)';ctx.lineWidth=1.6*S;
+    ctx.strokeStyle='rgba(215,245,255,.34)';ctx.lineWidth=2*S;
     cutPath(ctx,cy,0);ctx.stroke();
     ctx.setLineDash([]);}
   /* 餘燼明滅 */
@@ -2422,13 +2440,19 @@ function obstacleGroundY(o){
 /* 底部前緣的碎土／草根／石屑，壓住精靈圖下緣，讀起來是埋進地面 */
 function drawBaseLip(o,groundY){
   if(o.type==='portal'||o.state>=2)return;
-  var halfW=o.type==='pillar'?27*S:o.type==='mimic'?29*S:o.r*1.18;
+  var halfW=o.type==='pillar'?30*S:o.type==='mimic'?32*S:o.r*1.32;
   var temple=lastBgKind==='temple';
-  for(var i=0;i<5;i++){
-    var fx=-1+i/2,px=o.x+fx*halfW*.92+Math.sin(o.seed*7+i*2.3)*3*S;
-    var pr=(1.9+1.7*Math.abs(Math.sin(o.seed+i*1.9)))*S;
+  /* 底座前緣接觸暗帶：壓住精靈圖下緣，讀起來是坐在地面上 */
+  ctx.save();ctx.translate(o.x-2*S,groundY+1*S);ctx.scale(1,.16);
+  var cg=ctx.createRadialGradient(0,0,1,0,0,halfW*1.05);
+  cg.addColorStop(0,'rgba(16,24,18,.36)');cg.addColorStop(1,'rgba(16,24,18,0)');
+  ctx.fillStyle=cg;ctx.beginPath();ctx.arc(0,0,halfW*1.05,0,7);ctx.fill();
+  ctx.restore();
+  for(var i=0;i<7;i++){
+    var fx=-1+i/3,px=o.x+fx*halfW*.82+Math.sin(o.seed*7+i*2.3)*3*S;
+    var pr=(2.0+1.8*Math.abs(Math.sin(o.seed+i*1.9)))*S;
     var py=groundY-(0.5+1.6*Math.abs(Math.sin(o.seed*3+i*2.7)))*S;
-    ctx.fillStyle=temple?'rgba(104,112,98,.45)':'rgba(66,50,34,.4)';
+    ctx.fillStyle=temple?'rgba(104,112,98,.55)':'rgba(66,50,34,.5)';
     ctx.beginPath();ctx.ellipse(px,py,pr*1.5,pr*.62,0,0,7);ctx.fill();
     ctx.fillStyle=temple?'rgba(196,204,186,.24)':'rgba(150,118,80,.2)';
     ctx.beginPath();ctx.ellipse(px-pr*.4,py-1.4*S,pr*.8,pr*.34,0,0,7);ctx.fill();
@@ -2505,13 +2529,14 @@ function drawObstacle(o){
   if(o.type==='mimic'&&o.mode==='moving'&&!REDUCED)
     hopAmt=Math.pow(Math.abs(Math.sin(G.time*9+o.phase)),1.35)*8*S;
   var shadowK=(.55+.45*rp)*(1-hopAmt/(46*S));
-  /* 接觸影：中心與精靈圖底部同高、寬度貼合底座，中央最暗向外漸淡 */
-  ctx.save();ctx.translate(o.x+4*S,groundY+2*S);ctx.scale(1,.24);
-  var sg=ctx.createRadialGradient(0,0,1,0,0,o.r*1.18*shadowK);
-  sg.addColorStop(0,'rgba(18,26,20,'+(.40*(1-hopAmt/(30*S)))+')');
-  sg.addColorStop(.62,'rgba(22,32,24,.24)');
-  sg.addColorStop(1,'rgba(22,32,24,0)');
-  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(0,0,o.r*1.18*shadowK,0,7);ctx.fill();
+  /* 接觸影比照示意圖：橢圓柔邊、寬於底座、偏左下（光源右上），
+     中央最暗向外漸淡，物件底部與影子相接不浮空 */
+  ctx.save();ctx.translate(o.x-5*S,groundY+3*S);ctx.scale(1,.30);
+  var sg=ctx.createRadialGradient(0,0,1,0,0,o.r*1.5*shadowK);
+  sg.addColorStop(0,'rgba(16,24,18,'+(.52*(1-hopAmt/(30*S)))+')');
+  sg.addColorStop(.62,'rgba(20,30,22,.34)');
+  sg.addColorStop(1,'rgba(20,30,22,0)');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(0,0,o.r*1.5*shadowK,0,7);ctx.fill();
   ctx.restore();
   if(rp<1){ /* 進場落地的地面塵圈 */
     ctx.save();ctx.globalAlpha=(1-rp)*.4;
@@ -3160,6 +3185,7 @@ document.getElementById('startBtn').addEventListener('click',function(){
   TUT.enabled=document.getElementById('tutToggle').checked;
   TUT.attackShown=false;TUT.defenseShown=(MODE==='guard');
   document.getElementById('loadStatus').style.display='none'; /* 「圖 n/N」只在首頁顯示 */
+  document.getElementById('versionTag').hidden=false;
   document.getElementById('startScreen').hidden=true;newGame();
   if(TUT.enabled)showTutorial('attack');});
 document.getElementById('againBtn').addEventListener('click',function(){
@@ -3169,6 +3195,7 @@ document.getElementById('restartBtn').addEventListener('click',function(){
   audio();setMusicMode('title');hideTutorial();
   document.getElementById('endScreen').hidden=true;
   document.getElementById('startScreen').hidden=false;
+  document.getElementById('versionTag').hidden=true;
   var ls=document.getElementById('loadStatus');
   ls.style.display='';ls.textContent=loadStatusText(); /* 圖檢測只在首頁顯示，回首頁重新顯示 */
   pointers={};
