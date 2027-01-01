@@ -1511,6 +1511,7 @@ function updateFrierenAI(dt){
 function update(dt){
   if(!G)return;
   G.time+=dt;
+  var rawDt=dt; /* 人物立體感的速度估計用真實 dt，不受 slowmo 影響 */
   if(G.slowmo>0){G.slowmo-=dt;dt*=.3;}
   /* dialogue */
   if(!G.dialogue&&G.dialogueQueue.length){G.dialogue=G.dialogueQueue.shift();G.dialogue.t=0;}
@@ -1558,7 +1559,8 @@ function update(dt){
     if(ch.shieldPop>0)ch.shieldPop=Math.max(0,ch.shieldPop-dt*4);
     if(ch.shieldFlashT>0)ch.shieldFlashT=Math.max(0,ch.shieldFlashT-dt);
     if(ch.hpFlash>0)ch.hpFlash=Math.max(0,ch.hpFlash-dt*.7);
-    if(ch.shieldHintT>0)ch.shieldHintT=Math.max(0,ch.shieldHintT-dt);});
+    if(ch.shieldHintT>0)ch.shieldHintT=Math.max(0,ch.shieldHintT-dt);
+    updateCharVis(ch,rawDt);});
   if(G.fern.moveT>0)G.fern.moveT-=dt;
   if(G.targets){['statue','stark'].forEach(function(k){
     if(G.targets[k].flash>0)G.targets[k].flash=Math.max(0,G.targets[k].flash-dt*.7);});}
@@ -1865,16 +1867,95 @@ function introRealPos(){
   return{x:G.frieren.x+(sp.x-G.frieren.x)*f,
          y:G.frieren.y+(sp.y-G.frieren.y)*f,
          h:(102+(58-102)*f)*S};}
-/* 複製體：紫色魔力光暈＋液態微晃，半透明由精靈圖本身與 alpha 共同呈現 */
-function drawReplicaSprite(im,cx,cy,h,alpha){
+/* ============================================================
+   人物立體感強化（費倫／芙莉蓮／複製體共用，不做 16 方向）：
+   - 速度以座標差估計（費倫拖曳、芙莉蓮 AI 移動都適用），平滑後
+     驅動彈簧：lean 朝移動方向微傾、pitch 縱向移動的俯仰縮放、
+     lag 整圖剪切模擬頭髮衣擺延遲；彈簧略欠阻尼，加減速與急停
+     會自然過衝回擺（慣性），不是等速硬切。
+   - 8 方向轉向瞬間觸發短暫橫向壓縮（像轉身經過側面），掩蓋跳格。
+   - 基礎 bob 公式與防禦法陣中心同步、保持不變；移動時另加小幅
+     高頻浮動，影子隨浮空高度縮放變淡並依左上光源往右下偏移。
+   防禦法陣（造型／判定／閃現）不在此模組範圍，未更動。
+   ============================================================ */
+function visClamp(x){return Math.max(-1,Math.min(1,x));}
+function charVis(ch){
+  if(!ch.vis)ch.vis={px:ch.x,py:ch.y,svx:0,svy:0,lean:0,leanV:0,
+    pitch:0,pitchV:0,lag:0,lagV:0,turnT:9,face:ch.face,amp:0};
+  return ch.vis;
+}
+function visSpring(v,key,vkey,target,dt){
+  v[vkey]+=((target-v[key])*110-v[vkey]*13)*dt; /* 略欠阻尼：過衝回擺 */
+  v[key]+=v[vkey]*dt;
+}
+function updateCharVis(ch,dt){
+  var v=charVis(ch),dx=ch.x-v.px,dy=ch.y-v.py;
+  v.px=ch.x;v.py=ch.y;
+  if(Math.hypot(dx,dy)>90*S){ /* 回合重置等瞬移：視覺狀態歸零，不產生假速度 */
+    v.svx=0;v.svy=0;v.lean=0;v.leanV=0;v.pitch=0;v.pitchV=0;
+    v.lag=0;v.lagV=0;v.face=ch.face;v.turnT=9;v.amp=0;return;}
+  var ivx=dt>0?dx/dt:0,ivy=dt>0?dy/dt:0,im=Math.hypot(ivx,ivy),cap=1100*S;
+  if(im>cap){ivx*=cap/im;ivy*=cap/im;}
+  var k=Math.min(1,dt*9);
+  v.svx+=(ivx-v.svx)*k;v.svy+=(ivy-v.svy)*k;
+  if(ch.face!==v.face){v.face=ch.face;v.turnT=0;} /* 轉向過渡觸發 */
+  v.turnT+=dt;
+  visSpring(v,'lean','leanV',visClamp(v.svx/(240*S))*.13,dt);
+  visSpring(v,'pitch','pitchV',visClamp(v.svy/(260*S)),dt);
+  visSpring(v,'lag','lagV',visClamp(v.svx/(300*S))*.085,dt);
+  var moving=Math.hypot(v.svx,v.svy)>26*S?1:0;
+  v.amp+=(moving-v.amp)*Math.min(1,dt*5); /* 移動浮動強度平滑進出 */
+}
+/* 人物精靈：以腳下為支點套用傾斜／剪切／縮放，腳不滑動、上身擺動 */
+function drawCharSprite(im,cx,cy,h,v,lift,alpha,isReplica){
   if(!im||!im.complete||!im.naturalWidth||alpha<=0)return;
   var w=h*im.naturalWidth/im.naturalHeight;
-  var wob=1+.018*Math.sin(G.time*3.1);
+  var turn=REDUCED?0:Math.sin(Math.PI*Math.min(1,v.turnT/.15));
+  var breathe=REDUCED?1:1+.018*lift; /* 浮高時略放大（近） */
+  var sx=(1-.17*turn-(REDUCED?0:v.pitch*.018))*breathe;
+  var sy=(1+.045*turn+(REDUCED?0:v.pitch*.035))*breathe;
+  if(isReplica){ /* 複製體液態微晃保留 */
+    var wob=1+.018*Math.sin(G.time*3.1);sx*=wob;sy*=1-(wob-1)*.7;}
   ctx.save();ctx.globalAlpha=alpha;
-  ctx.shadowColor='rgba(150,100,255,.85)';
-  ctx.shadowBlur=(G.stealthT>0?26:16)*S*(.85+.3*Math.sin(G.time*2.6));
-  ctx.translate(cx,cy);ctx.scale(wob,1-(wob-1)*.7);
-  ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore();
+  if(isReplica){ /* 紫色魔力光暈 */
+    ctx.shadowColor='rgba(150,100,255,.85)';
+    ctx.shadowBlur=(G.stealthT>0?26:16)*S*(.85+.3*Math.sin(G.time*2.6));}
+  ctx.translate(cx,cy+h*.44); /* 支點在腳下 */
+  if(!REDUCED){ctx.rotate(v.lean);ctx.transform(1,0,v.lag,1,0,0);}
+  ctx.scale(sx,sy);
+  ctx.drawImage(im,-w/2,-h*.94,w,h);
+  ctx.restore();
+}
+/* 地面橢圓動態投影：浮高縮小變淡、依左上光源往右下偏移；
+   移動時沿移動方向拉長並略滯後。環境影（柔邊）＋接觸影兩層，
+   與守護目標的投影語言一致。lift01：0=最低、1=最高 */
+function drawCharShadow(ch,v,lift01,isReplica){
+  var sc=REDUCED?1:1.14-.34*lift01;
+  var spdF=REDUCED?0:Math.min(1,Math.hypot(v.svx,v.svy)/(320*S));
+  var rot=spdF>.1?Math.atan2(v.svy,v.svx):0;
+  var ox=ch.x+(REDUCED?0:(2+8*lift01)*S-Math.max(-7*S,Math.min(7*S,v.svx*.014)));
+  var oy=ch.y+56*S+(REDUCED?0:(lift01-.5)*5*S);
+  if(isReplica){ /* 複製體腳下是紫色魔力暈，同樣隨浮空縮放變淡 */
+    var ra=replicaAlpha();
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    ctx.translate(ox,oy-4*S);ctx.rotate(rot);ctx.scale(1,.34);
+    var ag=ctx.createRadialGradient(0,0,2,0,0,46*S*sc*(1+.3*spdF));
+    ag.addColorStop(0,'rgba(150,100,255,'+((.36-.16*lift01)*ra)+')');
+    ag.addColorStop(1,'rgba(150,100,255,0)');
+    ctx.fillStyle=ag;ctx.beginPath();
+    ctx.arc(0,0,46*S*sc*(1+.3*spdF),0,7);ctx.fill();ctx.restore();
+    return;
+  }
+  var rx=31*S*sc*(1+.38*spdF),ry=9.5*S*sc*(1-.18*spdF);
+  ctx.save();ctx.translate(ox,oy);ctx.rotate(rot);
+  ctx.scale(1,ry/rx);
+  var g=ctx.createRadialGradient(0,0,1,0,0,rx);
+  var a=REDUCED?.35:.44-.24*lift01; /* 低處濃、高處淡 */
+  g.addColorStop(0,'rgba(26,38,28,'+a+')');
+  g.addColorStop(.62,'rgba(26,38,28,'+(a*.55)+')');
+  g.addColorStop(1,'rgba(26,38,28,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,rx,0,7);ctx.fill();
+  ctx.restore();
 }
 function replicaAlpha(){
   var a=1;
@@ -1886,7 +1967,14 @@ function replicaAlpha(){
 }
 function drawChar(who){
   var ch=who==='fern'?G.fern:G.frieren;
-  var bob=Math.sin(G.time*2+(who==='fern'?0:1.6))*3.5*S;
+  var v=charVis(ch),phase=who==='fern'?0:1.6;
+  /* 基礎 bob 與防禦法陣中心公式同步、保持不變；
+     移動時另加小幅高頻浮動，影子與縮放隨總浮空高度同步 */
+  var baseBob=Math.sin(G.time*2+phase)*3.5*S;
+  var extraBob=REDUCED?0:Math.sin(G.time*5.2+phase*2.3)*2.1*S*v.amp;
+  var bob=baseBob+extraBob;
+  var lift=Math.max(-1,Math.min(1,-bob/(5.6*S))); /* 1=最高、-1=最低 */
+  var lift01=.5+.5*lift;
   var h=(who==='fern'?106:102)*S;
   if(who==='frieren'&&G.state==='replicaIntro'){
     /* 登場演出：凝聚魔法陣＋紫色光暈，複製體淡入浮現，本體退到場邊 */
@@ -1902,31 +1990,24 @@ function drawChar(who){
       ctx.scale(1,.36);ctx.rotate(G.time*.9);
       drawImg(ctx,IMG['magic-circle2'],0,0,(130+34*mt)*S);ctx.restore();}
     var ra=Math.max(0,Math.min(1,(G.introT-1.25)/1.25));ra=ra*ra*(3-2*ra);
-    if(ra>0)drawReplicaSprite(IMG['replica-idle'],ch.x,ch.y+bob,h*(.94+.06*ra),ra);
+    if(ra>0)drawCharSprite(IMG['replica-idle'],ch.x,ch.y+bob,h*(.94+.06*ra),v,lift,ra,true);
     var rp=introRealPos();
-    ctx.fillStyle='rgba(30,42,32,.3)';
-    ctx.beginPath();ctx.ellipse(rp.x,rp.y+rp.h*.55,rp.h*.3,7*S,0,0,7);ctx.fill();
+    var rpSc=REDUCED?1:1.12-.28*lift01;
+    ctx.fillStyle='rgba(30,42,32,'+(REDUCED?.3:.4-.2*lift01)+')';
+    ctx.beginPath();
+    ctx.ellipse(rp.x+(REDUCED?0:(2+6*lift01)*S),rp.y+rp.h*.55,rp.h*.3*rpSc,7*S*rpSc,0,0,7);
+    ctx.fill();
     drawImg(ctx,IMG['frieren-idle'],rp.x,rp.y+bob*.5,rp.h);
     return;
   }
   var isReplica=who==='frieren'&&G.replica;
-  /* shadow（複製體腳下是紫色魔力暈，不是影子） */
-  if(isReplica){
-    ctx.save();ctx.globalCompositeOperation='lighter';
-    var ag=ctx.createRadialGradient(ch.x,ch.y+52*S,2,ch.x,ch.y+52*S,46*S);
-    ag.addColorStop(0,'rgba(150,100,255,'+(.34*replicaAlpha())+')');
-    ag.addColorStop(1,'rgba(150,100,255,0)');
-    ctx.fillStyle=ag;ctx.beginPath();
-    ctx.ellipse(ch.x,ch.y+52*S,46*S,15*S,0,0,7);ctx.fill();ctx.restore();
-  }else{
-    ctx.fillStyle='rgba(30,42,32,.35)';
-    ctx.beginPath();ctx.ellipse(ch.x,ch.y+56*S,30*S,9*S,0,0,7);ctx.fill();
-  }
+  /* 地面動態投影（複製體腳下是紫色魔力暈，不是影子） */
+  drawCharShadow(ch,v,lift01,isReplica);
   /* 魔力探知假動作期間不畫盾（方向看不見，判定照常） */
   var shield=(isReplica&&G.stealthT>0)?null:prepareShield(ch,who);
   drawShieldBack(shield); /* 虛線球體在角色身後 */
-  if(isReplica)drawReplicaSprite(charSprite(who),ch.x,ch.y+bob,h,replicaAlpha());
-  else drawImg(ctx,charSprite(who),ch.x,ch.y+bob,h);
+  drawCharSprite(charSprite(who),ch.x,ch.y+bob,h,v,lift,
+    isReplica?replicaAlpha():1,isReplica);
   if(who==='fern')drawShieldHint(ch);
   drawShieldFront(shield); /* 顯色接觸面在角色身前 */
 }
@@ -2285,8 +2366,11 @@ function draw(){
     ctx.restore();}
   if(G.replica){ /* 本體在場邊觀戰講評 */
     var sp=sidelinePos(),sbob=Math.sin(G.time*2)*2*S;
-    ctx.fillStyle='rgba(30,42,32,.3)';
-    ctx.beginPath();ctx.ellipse(sp.x,sp.y+32*S,17*S,5*S,0,0,7);ctx.fill();
+    var sLift01=.5-.5*Math.sin(G.time*2),sSc=REDUCED?1:1.12-.28*sLift01;
+    ctx.fillStyle='rgba(30,42,32,'+(REDUCED?.3:.4-.2*sLift01)+')';
+    ctx.beginPath();
+    ctx.ellipse(sp.x+(REDUCED?0:(1+4*sLift01)*S),sp.y+32*S,17*S*sSc,5*S*sSc,0,0,7);
+    ctx.fill();
     drawImg(ctx,IMG[G.state==='pause'&&G.hitWho==='frieren'?'frieren-shy':'frieren-idle'],
       sp.x,sp.y+sbob,58*S);}
   drawTargets(); /* 守護目標在守護者背後 */
